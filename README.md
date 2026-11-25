@@ -107,7 +107,29 @@ python -m jobfit schema tailoring          # JSON schema for Step 5 (built from 
 python -m jobfit build inbox/<id>          # validate, score, check, render
 python -m jobfit tracker setup             # create/format the Google Sheets tracker
 python -m jobfit tracker sync              # add all saved reviews and queued jobs to it
+python -m jobfit resume                    # general (untailored) resume from your profile
 ```
+
+### General resume
+
+`python -m jobfit resume` builds one all-purpose resume (PDF + Markdown) straight from your master profile, for a personal website, LinkedIn or a recruiter who asks for "your resume". It uses the same layout as tailored resumes and, like them, adds nothing that isn't in the profile. It goes to `applications/General_Resume/` unless you choose another path.
+
+Optional settings go in `profile/general_resume.yaml` (private, like your profile):
+
+```yaml
+output: applications/General_Resume/JaneDoe_Resume.pdf
+page_size: A4                # letter | A4 (default: resume.page_size in config.yaml)
+max_pages: 2                 # warn if the PDF is longer
+include_phone: false         # default false: a general resume is often public
+summary: ""                  # "" = your professional_profile
+section_order: [summary, experience, projects, education, certifications, skills]
+skill_labels: {bi_visualization: BI & Visualization}
+skip_skill_groups: []
+experience_bullets: {}       # e.g. {some-role-id: [1, 2]}  keep bullets 1 and 2 of that role
+project_bullets: {}          # same, by project id
+```
+
+`--out <file.pdf>` and `--page-size letter|A4` override the file for one run.
 
 ## License
 

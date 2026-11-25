@@ -11,6 +11,8 @@
   python -m jobfit build inbox/<id>      validate, score, check and render the review
   python -m jobfit tracker setup         create/format the Google Sheets job tracker
   python -m jobfit tracker sync          add every saved review and queued job to the tracker
+  python -m jobfit resume                general (untailored) resume from the master profile;
+                                         options in profile/general_resume.yaml (--out, --page-size)
 """
 from __future__ import annotations
 
@@ -263,6 +265,9 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--accept-issues", action="store_true")
     t = sub.add_parser("tracker", help="Google Sheets job tracker")
     t.add_argument("action", choices=["setup", "sync"])
+    r = sub.add_parser("resume", help="general (untailored) resume from the master profile")
+    r.add_argument("--out", type=Path, help="PDF path (default: from profile/general_resume.yaml)")
+    r.add_argument("--page-size", choices=["letter", "A4"])
     args = ap.parse_args(argv)
 
     load_env()
@@ -292,7 +297,25 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "build":
         return cmd_build(args.item, config, profile, args.accept_issues)
+    if args.cmd == "resume":
+        return cmd_resume(config, profile, args.out, args.page_size)
     return 1
+
+
+def cmd_resume(config: Config, profile: Profile, out: Path | None, page_size: str | None) -> int:
+    from .general_resume import write_general_resume
+    try:
+        pdf, pages, max_pages = write_general_resume(profile, config.page_size, config.max_bullets_per_role,
+                                                     out, page_size)
+    except ProfileError as e:
+        print(e, file=sys.stderr)
+        return 2
+    print(f"General resume: {pdf} ({pages} page(s)); Markdown copy: {pdf.with_suffix('.md').name}")
+    if max_pages and pages > max_pages:
+        print(f"WARNING: {pages} pages, over max_pages ({max_pages}). Keep fewer bullets with "
+              f"experience_bullets / project_bullets, skip a skill group, or try page_size: A4.")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

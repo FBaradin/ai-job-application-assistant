@@ -361,6 +361,11 @@ All commands run as `python -m jobfit <command>` from the repository root.
 
 - **Purpose:** builds the output names. Folders are `date_JobPosition_CompanyName` (for example `2026-01-15_SeniorDataAnalyst_AcmeLogistics`); the files inside are `Name_JobPosition_CompanyName` (for example `JaneDoe_SeniorDataAnalyst_AcmeLogistics.pdf`). Each part is converted to ASCII, written in CamelCase and capped at 40 characters.
 
+#### `general_resume.py`: general resume
+
+- **Purpose:** builds one untailored resume from the master profile (`jobfit resume`), for a website or any request for "your resume".
+- **How it works:** it writes a draft that includes every role, education entry, certification, project and skill group, then passes it through the same `build_resume` and `render_resume_pdf` as tailored resumes, so nothing can be added that isn't in the profile. The optional `profile/general_resume.yaml` only *selects*: page size, section order, which bullets to keep per role or project (1-based positions; unknown ids or positions are rejected), skill group labels or groups to skip, and an alternative summary. The phone number is left off unless `include_phone: true`. It reports the page count and warns when it exceeds `max_pages`.
+
 ### Command reference
 
 | Command | What it does |
@@ -374,6 +379,7 @@ All commands run as `python -m jobfit <command>` from the repository root.
 | `jobfit build inbox/<id> [--accept-issues]` | Validates, scores, checks and renders; prints the next status |
 | `jobfit tracker setup` | Creates and formats the tracker sheet |
 | `jobfit tracker sync` | Adds every saved review and queued item to the tracker |
+| `jobfit resume [--out file.pdf] [--page-size letter\|A4]` | Builds the general (untailored) resume; options in `profile/general_resume.yaml` |
 
 ### Configuration
 
