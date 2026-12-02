@@ -57,6 +57,14 @@ Claude reads that folder's resume, application kit, fit report and job posting, 
 
 Claude takes the gaps from that job's fit review (missing and partial requirements) and saves `…_LearningGuide.md` in the same folder: a short guide in plain language that teaches the core idea of each gap, with a worked example, key terms, an honest line to use in the interview, a quick self-check and a one-hour practice task. Gaps a guide can't fix, such as years of experience or a degree, get a one-line tip instead.
 
+### Prefer buttons? The local UI
+
+```bash
+.venv\Scripts\python -m ui        # Windows   (macOS: .venv/bin/python -m ui)
+```
+
+This opens a control panel in your browser, running only on your computer: paste postings or scan your inbox and watch the review live, browse and filter every application, read the resumes, kits, interview cheatsheets and learning guides, edit your master profile with validation, and read the setup guide. Its buttons run the same skills as typing the commands. See [ui/README.md](ui/README.md).
+
 ## How it stops fabrication
 
 Your master profile is the only source of truth, and that rule is enforced in code as well as in the instructions:
