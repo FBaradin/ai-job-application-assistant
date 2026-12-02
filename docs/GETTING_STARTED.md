@@ -4,7 +4,7 @@ This guide takes you from nothing to your first job review, one step at a time. 
 
 It works on **Windows** and **macOS**. Where the steps differ, both versions are shown.
 
-**Time needed:** about 30 minutes for the basics. Connecting Gmail adds 10 minutes, and the Google Sheets tracker adds 20.
+**Time needed:** about 30 minutes for the basics. Connecting Gmail adds 10 minutes, the Google Sheets tracker adds 20, and the browser control panel adds 5.
 
 | Part | What you'll do | Needed? |
 |---|---|---|
@@ -14,6 +14,7 @@ It works on **Windows** and **macOS**. Where the steps differ, both versions are
 | [4. Review your first job](#4-review-your-first-job) | Run `/review-jobs` | Yes |
 | [5. Connect Gmail](#5-optional-connect-gmail) | Review job emails automatically | Optional |
 | [6. Set up the Google Sheets tracker](#6-optional-set-up-the-google-sheets-tracker) | Keep one row per job in a spreadsheet | Optional |
+| [7. Use the browser control panel](#7-optional-use-the-browser-control-panel) | Run everything with buttons instead of typing | Optional |
 | [Troubleshooting](#troubleshooting) | Fixes for common problems | — |
 
 > **Your data stays on your computer.** Your profile, reviews and passwords are saved only in this folder. The Gmail and Google steps connect directly from your computer to your own Google account. The review itself happens in your Claude Code session, under your Claude account.
@@ -145,7 +146,7 @@ You'll see a few lines like `Tracker step skipped` or `Gmail step skipped`. That
 
 > **Always read the resume before sending it.** The workflow is built to never invent anything (details in [HOW_IT_WORKS.md](HOW_IT_WORKS.md#how-fabrication-is-prevented)), but you are the final check. If the report has an **Integrity Check** section listing items, look at those first.
 
-That's the core workflow. The next two parts are optional.
+That's the core workflow. The next three parts are optional.
 
 ---
 
@@ -269,6 +270,64 @@ To turn the tracker off, open `config.yaml` and set `enabled: false` under `trac
 
 ---
 
+## 7. Optional: use the browser control panel
+
+The control panel is a page in your web browser where you can do everything with buttons instead of typing commands:
+
+- paste job links or descriptions and review them, or scan your Gmail label, and watch the progress live
+- browse, filter and search every application, and read its fit report, resume, application kit and posting
+- create and read interview cheatsheets and learning guides
+- edit your master profile, with mistakes pointed out as you type
+- see your setup status and the project documents
+
+It runs only on your computer. Nothing is uploaded, and nobody else on your network can open it.
+
+**Before you start:** do [part 4](#4-review-your-first-job) at least once. The first review installs the helper packages the control panel needs.
+
+### 7.1 Install the Claude Code command-line program
+
+The panel's buttons run Claude for you in the background, using the **command-line** version of Claude Code. The VS Code extension from step 1.5 doesn't include it, so install it once:
+
+1. In VS Code, open a terminal: **Terminal → New Terminal**. A panel with a text prompt opens at the bottom.
+2. Copy the line for your system, paste it into the terminal and press **Enter**:
+   - **Windows:**
+     ```
+     irm https://claude.ai/install.ps1 | iex
+     ```
+   - **macOS:**
+     ```
+     curl -fsSL https://claude.ai/install.sh | bash
+     ```
+3. When it finishes, close VS Code completely and open it again (so the terminal knows about the new program).
+4. Open a new terminal, type `claude` and press **Enter**. Sign in with your Claude account when asked, then type `/exit` to leave.
+
+The panel uses your Claude plan in the same way as the chat in VS Code. There's nothing extra to pay.
+
+### 7.2 Open the panel
+
+In VS Code, open a terminal (**Terminal → New Terminal**), type the line for your system and press **Enter**:
+
+- **Windows:** `.venv\Scripts\python -m ui`
+- **macOS:** `.venv/bin/python -m ui`
+
+Your browser opens the control panel. Leave the terminal open while you use it, and press `Ctrl+C` in the terminal to stop it.
+
+### 7.3 Optional: a desktop shortcut
+
+To open the panel with a double-click, without VS Code, run this once in the VS Code terminal:
+
+- **Windows:** `.venv\Scripts\python -m ui --shortcut`
+- **macOS:** `.venv/bin/python -m ui --shortcut`
+
+- **Windows** gets a **Job Workflow** icon on the Desktop and in the Start menu. It runs quietly in the background, with no terminal window.
+- **macOS** gets **Job Workflow.command** on the Desktop.
+
+Double-click it to open the panel. To stop the panel, click **Stop the UI** at the bottom of its sidebar.
+
+> **Good to know:** runs started from the panel can't stop to ask for your approval, so only what the workflow needs is allowed (reading and writing files in this folder, its Python, and saving to Git). If a run reports that something was refused, run the same command in the Claude chat in VS Code instead. More details are in [ui/README.md](../ui/README.md).
+
+---
+
 ## Troubleshooting
 
 | Problem | What to do |
@@ -282,6 +341,8 @@ To turn the tracker off, open `config.yaml` and set `enabled: false` under `trac
 | Tracker: "Service account key not found" | The key must be at `secrets/google-service-account.json`, matching the path in `.env`. |
 | Google Cloud won't let you create a key | Some Google Workspace (company or school) accounts block it. Use a personal Google account. |
 | A job link "could not be fetched" | The page needs a login or blocks automated access. Copy the job description text and paste it after `/review-jobs` instead. |
+| Control panel: "Claude Code CLI not found" | Install the command-line program ([7.1](#71-install-the-claude-code-command-line-program)), then close and reopen VS Code and start the panel again. If it still isn't found, add the line `CLAUDE_CLI=` followed by the program's full path to `.env`. |
+| Control panel: "No module named ui" or `.venv` not found | Open the folder that directly contains `README.md`, and run one review first ([part 4](#4-review-your-first-job)) so the helper packages get installed. |
 | The resume contains something that isn't true | Don't send it. Check that your master profile is accurate, and look at the report's **Integrity Check** section. Then ask Claude to fix the specific bullet. |
 
 Still stuck? Describe the problem to Claude in the panel: it can read this folder and the error messages.
