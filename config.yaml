@@ -3,6 +3,7 @@
 fit_threshold: 65            # tailor the resume only at or above this score
 
 profile_path: profile/master_profile.yaml
+interview_answers_path: profile/interview_answers.yaml   # answer bank for interviews (/answer-bank)
 output_dir: applications
 
 resume:

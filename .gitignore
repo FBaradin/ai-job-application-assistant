@@ -10,3 +10,4 @@ ui/.backups/
 ui/.intake/
 ui/.ui.log
 ui/static/app.ico
+ui/.practice.json

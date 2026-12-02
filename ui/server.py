@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from jobfit import ROOT
 
-from . import data, master, runner
+from . import answers, data, master, runner
 
 STATIC = ROOT / "ui" / "static"
 mimetypes.add_type("text/markdown; charset=utf-8", ".md")
@@ -99,6 +99,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._file(f, download=q.get("download") == "1")
             if p == "/api/master":
                 return self._json(master.load())
+            if p == "/api/answers":
+                return self._json(answers.load())
+            if p == "/api/practice/deck":
+                return self._json(answers.job_deck(q.get("folder", "")))
+            if p == "/api/practice/progress":
+                return self._json(answers.progress())
             if p == "/api/docs":
                 return self._json({**data.docs(), "status": data.status()})
             if p == "/api/status":
@@ -174,6 +180,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True})
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return None
+            if p == "/api/answers":
+                res = answers.save(body.get("questions") or [], str(body.get("sha", "")))
+                return self._json(res, 200 if res.get("ok") else (409 if res.get("conflict") else 422))
+            if p == "/api/practice/rate":
+                return self._json(answers.rate(str(body.get("id", "")), str(body.get("result", "")),
+                                               body.get("seconds")))
+            if p == "/api/practice/reset":
+                return self._json({"removed": answers.reset_progress(str(body.get("prefix", "")))})
             if p == "/api/open":
                 ok = data.open_in_system(str(body.get("path", "")))
                 return self._json({"ok": ok}, 200 if ok else 404)

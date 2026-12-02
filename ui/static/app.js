@@ -199,7 +199,7 @@ const Run = {
         this.es.close(); this.job.status = ev.status;
         if (!this.live) { this.notify(ev); return; }
         if (pageDashboard.refresh) pageDashboard.refresh();
-        else loadOverview(true).then(() => { if (["applications", "interview-prep", "learning-guides"].includes(currentRoute())) route(); });
+        else loadOverview(true).then(() => { if (["applications", "interview-prep", "learning-guides", "answer-bank", "practice"].includes(currentRoute())) route(true); });
         if (ev.status === "done") toast("Run finished.", "good");
         else if (ev.status === "failed") toast("The run ended with an error. See the log.", "bad");
       }
@@ -322,15 +322,19 @@ const routeParams = () => new URLSearchParams(location.hash.split("?")[1] || "")
 const ROUTES = {};   // filled in at boot, once every page function exists
 let lastRoute = null;
 
-async function route() {
+async function route(force = false) {
   const name = ROUTES[currentRoute()] ? currentRoute() : "dashboard";
   if (lastRoute === "master" && name !== "master" && Master.dirty && !confirm("You have unsaved changes in the master file. Leave without saving?")) {
     history.replaceState(null, "", "#/master"); return;
   }
+  if (lastRoute === "answer-bank" && name !== "answer-bank" && Bank.dirty) {
+    if (!confirm("You have an unsaved answer. Leave without saving?")) { history.replaceState(null, "", "#/answer-bank"); return; }
+    Bank.dirty = false;
+  }
   const sameRoute = name === lastRoute;
   lastRoute = name;
   $$("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === name));
-  if (sameRoute && name !== "dashboard" && name !== "master" && $("#view").dataset.route === name) {
+  if (!force && sameRoute && name !== "dashboard" && name !== "master" && $("#view").dataset.route === name) {
     // only the query changed (e.g. ?open=): keep the page, re-sync the drawer
     ROUTES[name].sync?.();
     return;
@@ -346,7 +350,7 @@ async function route() {
   try { await ROUTES[name](view); }
   catch (e) { view.innerHTML = `<div class="error-box">Could not load this page: ${esc(e.message)}</div>`; }
 }
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange", () => route());
 
 /* ================================================================ filters (shared by 3 pages) */
 function filterBar(scope, items, { extras = "", placeholder = "Search role, company, location…" } = {}) {
@@ -538,7 +542,7 @@ async function pageApplications(view) {
     const tr = e.target.closest("tr[data-folder]");
     if (tr) location.hash = `#/applications?open=${encodeURIComponent(tr.dataset.folder)}`;
   });
-  $("#refresh").onclick = async () => { await loadOverview(true); route(); };
+  $("#refresh").onclick = async () => { await loadOverview(true); route(true); };
   wireFilters(view, "applications", render);
   render();
   pageApplications.sync = () => { $$("tr[data-folder]").forEach((tr) => tr.classList.toggle("selected", tr.dataset.folder === routeParams().get("open"))); syncDrawerFromHash(); };
@@ -850,6 +854,370 @@ function treeHtml(v, key) {
   return `<div class="kv">${key != null ? k : "• "}<span class="v">${v === "" || v == null ? '<span class="faint">(empty)</span>' : esc(v)}</span></div>`;
 }
 
+/* ================================================================ interview answer bank */
+const LANGS = { en: "English", es: "Español" };
+const Bank = { data: null, lang: localStorage.getItem("bank-lang") || "en", openId: null, dirty: false };
+const today = () => new Date().toISOString().slice(0, 10);
+const blanksIn = (t) => (String(t || "").match(/\[(add|research):[^\]]*\]/gi) || []).length;
+const tr = (obj, lang) => (obj && (obj[lang] || "")) || "";
+const anyLang = (obj, lang) => tr(obj, lang) || tr(obj, lang === "en" ? "es" : "en");
+const qid = (text, used) => { let b = String(text).toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().split(/\s+/).slice(0, 6).join("-") || "question", id = b, i = 2; while (used.has(id)) id = `${b}-${i++}`; return id; };
+const segHtml = (name, cur) => `<span class="seg" data-seg="${name}">${Object.entries(LANGS).map(([k, l]) => `<button type="button" data-v="${k}" class="${k === cur ? "on" : ""}">${l}</button>`).join("")}</span>`;
+
+async function loadBank() { Bank.data = await api("/api/answers"); $("#nav-bank").textContent = Bank.data.questions.length || ""; return Bank.data; }
+
+async function pageAnswerBank(view) {
+  const d = await loadBank();
+  const cats = d.categories;
+  const f = (store.filters.bank ||= { q: "", cat: "", status: "" });
+  view.innerHTML = `
+    <div class="page-head"><div><h1>Answer bank</h1><p>Your default answers to the questions almost every interview asks, in English and Spanish. <code>/interview-prep</code> starts from these (approved ones most of all) and Practice turns them into flashcards. Saved in <code>${esc(d.path)}</code>.</p></div>
+      <div class="row">${segHtml("lang", Bank.lang)}<button class="btn" id="b-add">+ Add question</button><button class="btn primary" id="b-draft" title="Runs /answer-bank: drafts missing questions and translations, never changes existing answers">${ICON.play}${d.questions.length ? "Draft missing answers" : "Draft my answer bank"}</button></div></div>
+    <div id="b-msg"></div>
+    ${d.questions.length ? `<div class="filters">
+      <div class="search">${ICON.search}<input class="input" type="search" name="q" placeholder="Search questions and answers…" value="${esc(f.q)}"></div>
+      <select class="input" name="cat"><option value="">All categories</option>${Object.entries(cats).map(([k, l]) => `<option value="${k}"${f.cat === k ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
+      <select class="input" name="status">${[["", "Any status"], ["draft", "Drafts"], ["approved", "Approved"], ["blanks", "Has blanks to fill"], ["missing", "Missing this language"]].map(([v, l]) => `<option value="${v}"${f.status === v ? " selected" : ""}>${l}</option>`).join("")}</select>
+    </div><div class="result-count" id="b-count"></div>` : ""}
+    <div id="b-list"></div>`;
+  const msg = $("#b-msg");
+  if (!d.valid) msg.innerHTML = `<div class="error-box" style="margin-bottom:14px">${esc(d.message)}</div>`;
+  else if (d.questions.length) msg.innerHTML = `<p class="muted" style="margin:-8px 0 14px">${esc(d.message)}</p>`;
+  if (!d.exists || (!d.questions.length && d.valid)) {
+    $("#b-list").innerHTML = `<div class="card empty"><strong>No answers yet</strong>Press <b>Draft my answer bank</b>: Claude drafts about 40 common questions with answers in English and Spanish from your master profile and your existing cheatsheets, leaving <mark class="blank">[add: …]</mark> blanks for details only you know. Then edit and approve them here.</div>`;
+  }
+  $("#b-draft").onclick = () => startRun("answer-bank");
+  $("[data-seg=lang]", view).onclick = (e) => { const b = e.target.closest("[data-v]"); if (!b) return; if (Bank.dirty && !confirm("Discard your unsaved edit?")) return; Bank.dirty = false; Bank.lang = b.dataset.v; localStorage.setItem("bank-lang", Bank.lang); route(true); };
+  $("#b-add").onclick = () => { if (!d.valid) return toast("Fix the file problems first.", "bad"); if (Bank.dirty && !confirm("Discard your unsaved edit?")) return; Bank.openId = "__new__"; render(); };
+  const bar = $(".filters", view);
+  if (bar) bar.addEventListener("input", (e) => { if (e.target.name) { f[e.target.name] = e.target.value; render(); } });
+
+  function visible() {
+    const terms = f.q.toLowerCase().split(/\s+/).filter(Boolean);
+    return d.questions.filter((q) => {
+      if (f.cat && q.category !== f.cat) return false;
+      if (f.status === "draft" && q.status === "approved") return false;
+      if (f.status === "approved" && q.status !== "approved") return false;
+      if (f.status === "blanks" && !blanksIn(tr(q.answer, Bank.lang))) return false;
+      if (f.status === "missing" && tr(q.answer, Bank.lang).trim()) return false;
+      if (terms.length) { const blob = [q.id, ...Object.values(q.question || {}), ...Object.values(q.answer || {})].join(" ").toLowerCase(); if (!terms.every((t) => blob.includes(t))) return false; }
+      return true;
+    });
+  }
+  function head(q) {
+    const ans = tr(q.answer, Bank.lang), n = blanksIn(ans);
+    return `<div class="qa-head" data-id="${esc(q.id)}"><div style="flex:1;min-width:0"><div class="q">${esc(anyLang(q.question, Bank.lang))}</div>
+      <div class="excerpt">${ans ? esc(ans.replace(/\*\*/g, "").slice(0, 200)) : `<i>No ${LANGS[Bank.lang]} answer yet</i>`}</div></div>
+      ${n ? `<span class="pill moderate" title="[add: …] blanks to fill">${n} blank${n > 1 ? "s" : ""}</span>` : ""}
+      <span class="pill ${q.status === "approved" ? "approved" : "draft"}">${q.status === "approved" ? "approved" : "draft"}</span></div>`;
+  }
+  function editor(q) {
+    const col = (lang) => `<div class="col"><div class="lang">${LANGS[lang]}</div>
+      <div class="field"><label>Question</label><input class="input" data-f="question.${lang}" value="${esc(tr(q.question, lang))}"></div>
+      <div class="field"><label>Key points <span class="faint">(one per line, 3–4 short cues)</span></label><textarea class="input" rows="4" data-f="key_points.${lang}">${esc(((q.key_points || {})[lang] || []).join("\n"))}</textarea></div>
+      <div class="field"><label>Answer <span class="faint" data-wc="${lang}"></span></label><textarea class="input" rows="12" data-f="answer.${lang}">${esc(tr(q.answer, lang))}</textarea></div></div>`;
+    return `<div class="qa-edit">
+      <div class="row"><div class="field" style="min-width:220px"><label>Category</label><select class="input" data-f="category">${Object.entries(cats).map(([k, l]) => `<option value="${k}"${q.category === k ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+        <label class="check" style="margin-top:18px;display:inline-flex;gap:6px;align-items:center"><input type="checkbox" data-f="approved"${q.status === "approved" ? " checked" : ""}> Approved (my final wording)</label>
+        <span class="spacer"></span><span class="faint" style="font-size:12px">${q.updated ? `Updated ${fmtDate(q.updated)} · ` : ""}id: <code>${esc(q.id || "(new)")}</code></span></div>
+      <div class="qa-cols">${col(Bank.lang)}${col(Bank.lang === "en" ? "es" : "en")}</div>
+      <div class="field"><label>Private notes <span class="faint">(never used in answers)</span></label><textarea class="input" rows="2" data-f="notes">${esc(q.notes || "")}</textarea></div>
+      <div class="row"><button class="btn primary" data-act="save">${ICON.save}Save</button><button class="btn" data-act="approve">${ICON.check}Save &amp; approve</button><button class="btn" data-act="cancel">Cancel</button><span class="spacer"></span>${q.id ? `<button class="btn danger" data-act="delete">Delete</button>` : ""}</div>
+      <p class="faint" style="margin:0;font-size:12px"><mark class="blank">[add: …]</mark> = a detail to fill in · <span class="ph">{company}</span> <span class="ph">{role}</span> = filled per job by /interview-prep · **bold** works for STAR labels.</p></div>`;
+  }
+  function render() {
+    const list = $("#b-list");
+    if (!d.questions.length && Bank.openId !== "__new__") return;
+    const rows = visible();
+    if ($("#b-count")) $("#b-count").textContent = `${rows.length} of ${d.questions.length} questions`;
+    const groups = Object.keys(cats).map((c) => [c, rows.filter((q) => q.category === c)]).filter(([, l]) => l.length);
+    let html = Bank.openId === "__new__" ? `<div class="bank-group"><div class="section-title">New question</div><div class="qa open" data-id="__new__">${editor({ category: f.cat || "basic", status: "draft", question: {}, answer: {}, key_points: {} })}</div></div>` : "";
+    html += groups.map(([c, l]) => `<div class="bank-group"><div class="section-title">${esc(cats[c])} · ${l.length}</div><div class="bank-list">${l.map((q) => `<div class="qa${q.id === Bank.openId ? " open" : ""}" data-id="${esc(q.id)}">${head(q)}${q.id === Bank.openId ? editor(q) : ""}</div>`).join("")}</div></div>`).join("");
+    list.innerHTML = html || (d.questions.length ? emptyFiltered("questions") : "");
+    const open = $(".qa.open", list);
+    if (open) wireEditor(open);
+  }
+  function wireEditor(box) {
+    const wc = () => $$("[data-wc]", box).forEach((s) => { const t = $(`[data-f="answer.${s.dataset.wc}"]`, box).value.trim(); const w = t ? t.split(/\s+/).length : 0; s.textContent = w ? `· ${w} words ≈ ${Math.round(w / 2.3)} s spoken` : ""; });
+    box.addEventListener("input", () => { Bank.dirty = true; wc(); }); wc();
+    $$("[data-act]", box).forEach((b) => (b.onclick = () => act(b.dataset.act, box)));
+    box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  async function act(a, box) {
+    const id = box.dataset.id;
+    if (a === "cancel") { if (Bank.dirty && !confirm("Discard your changes to this answer?")) return; Bank.dirty = false; Bank.openId = null; render(); return; }
+    let qs = d.questions.map((x) => structuredClone(x));
+    if (a === "delete") {
+      if (!confirm("Delete this question and its answers in both languages? (A backup of the file is kept in ui/.backups/.)")) return;
+      qs = qs.filter((x) => x.id !== id);
+    } else {
+      const val = (k) => $(`[data-f="${k}"]`, box).value;
+      const q = id === "__new__" ? { id: "", status: "draft", notes: "" } : qs.find((x) => x.id === id);
+      for (const l of Object.keys(LANGS)) {
+        (q.question ||= {})[l] = val(`question.${l}`).trim();
+        (q.answer ||= {})[l] = val(`answer.${l}`).replace(/\s+$/, "");
+        (q.key_points ||= {})[l] = val(`key_points.${l}`).split("\n").map((s) => s.trim()).filter(Boolean);
+      }
+      q.category = val("category"); q.notes = val("notes");
+      q.status = a === "approve" || $('[data-f="approved"]', box).checked ? "approved" : "draft";
+      q.updated = today();
+      if (!q.question.en && !q.question.es) return toast("Write the question in at least one language.", "bad");
+      if (!q.id) { q.id = qid(q.question.en || q.question.es, new Set(qs.map((x) => x.id))); qs.push(q); }
+    }
+    const r = await api("/api/answers", { body: { questions: qs, sha: d.sha }, allowError: true });
+    const res = r.data || {};
+    if (r.status === 200 && res.ok) {
+      d.questions = qs; d.sha = res.sha; Bank.dirty = false; Bank.openId = null;
+      $("#b-msg").innerHTML = `<p class="muted" style="margin:-8px 0 14px">${esc(res.message.replace(/^Saved\. /, ""))}</p>`;
+      $("#nav-bank").textContent = qs.length || "";
+      toast(a === "delete" ? "Deleted." : "Saved.", "good"); render();
+    } else if (r.status === 409) {
+      toast(res.message, "bad", 9000);
+    } else toast(res.message || res.error || "Not saved.", "bad", 9000);
+  }
+  $("#b-list").addEventListener("click", (e) => {
+    const h = e.target.closest(".qa-head"); if (!h) return;
+    const id = h.dataset.id;
+    if (Bank.openId === id) return;
+    if (Bank.dirty && !confirm("Discard your unsaved edit?")) return;
+    Bank.dirty = false; Bank.openId = id; render();
+  });
+  Bank.openId = Bank.openId === "__new__" ? null : Bank.openId;
+  render();
+}
+
+/* ================================================================ practice flashcards */
+const Practice = { deck: localStorage.getItem("practice-deck") || "bank", lang: localStorage.getItem("practice-lang") || "en", cats: null, approvedOnly: false, size: null, study: null, progress: {}, timer: null };
+
+async function pagePractice(view) {
+  const [bank, prog] = await Promise.all([loadBank(), api("/api/practice/progress")]);
+  await loadOverview();
+  Practice.progress = prog;
+  const jobs = store.apps.filter((a) => a.prep);
+  if (Practice.deck !== "bank" && !jobs.some((a) => a.folder === Practice.deck)) Practice.deck = "bank";
+  let cards = [], groups = [], title = "";
+  if (Practice.deck === "bank") {
+    title = "Common questions";
+    cards = bank.questions.filter((q) => anyLang(q.answer, Practice.lang)).map((q) => ({
+      id: `bank:${q.id}:${Practice.lang}`, group: q.category, groupLabel: bank.categories[q.category] || q.category,
+      question: anyLang(q.question, Practice.lang), answer: tr(q.answer, Practice.lang),
+      fallback: !tr(q.answer, Practice.lang) ? anyLang(q.answer, Practice.lang) : "",
+      points: ((q.key_points || {})[Practice.lang] || []).length ? q.key_points[Practice.lang] : [], approved: q.status === "approved",
+    }));
+    if (Practice.approvedOnly) cards = cards.filter((c) => c.approved);
+    groups = Object.entries(bank.categories).filter(([k]) => cards.some((c) => c.group === k));
+  } else {
+    const deck = await api(`/api/practice/deck?folder=${encodeURIComponent(Practice.deck)}`);
+    const a = jobs.find((x) => x.folder === Practice.deck);
+    title = `${a.title} · ${a.company}`;
+    cards = deck.cards.map((c) => ({ id: c.id, group: c.section, groupLabel: c.section, question: c.question, answer: c.answer, points: [], tag: c.tag }));
+    groups = deck.sections.map((s) => [s, s]);
+  }
+  const key = Practice.deck + "|" + Practice.lang;
+  if (!Practice.cats || Practice.cats.key !== key) Practice.cats = { key, on: new Set(groups.map(([k]) => k)) };
+  Practice.size ||= localStorage.getItem("practice-size") || "10";
+  Practice.study ??= localStorage.getItem("practice-study") === "1";
+  const step = (n, label, body) => `<div class="setup-step"><div class="setup-label"><span class="n">${n}</span>${label}</div><div class="setup-body">${body}</div></div>`;
+  view.innerHTML = `
+    <div class="page-head"><div><h1>Practice</h1><p>Choose what to practise, then press <b>Play</b>. Answer each question out loud before revealing yours; cards you mark <b>Needs work</b> come back more often.</p></div></div>
+    <div class="practice-layout"><div>
+      <section class="card setup" id="p-setup">
+        ${step(1, "Deck", `<select class="input" id="p-deck" style="width:100%;max-width:460px"><option value="bank"${Practice.deck === "bank" ? " selected" : ""}>Common questions (answer bank, ${bank.questions.length})</option>
+          ${jobs.length ? `<optgroup label="A job's interview cheatsheet">${jobs.map((a) => `<option value="${esc(a.folder)}"${Practice.deck === a.folder ? " selected" : ""}>${esc(a.title)} · ${esc(a.company)}</option>`).join("")}</optgroup>` : ""}</select>`)}
+        ${Practice.deck === "bank" ? step(2, "Language", `<div class="row">${segHtml("plang", Practice.lang)}<label class="check"><input type="checkbox" id="p-appr"${Practice.approvedOnly ? " checked" : ""}> Approved answers only</label></div>`)
+          : step(2, "Language", `<span class="muted">The cheatsheet's own language.</span>`)}
+        ${step(3, "Categories", `<div class="chips" id="p-chips">${groups.map(([k, l]) => `<button class="chip${Practice.cats.on.has(k) ? " on" : ""}" data-k="${esc(k)}">${esc(l)} · ${cards.filter((c) => c.group === k).length}</button>`).join("")}</div>
+          ${groups.length > 1 ? `<div class="row" style="margin-top:6px"><button class="btn sm ghost" data-all="1">Select all</button><button class="btn sm ghost" data-all="0">Clear</button></div>` : ""}`)}
+        ${step(4, "Session length", `<span class="seg" id="p-size">${[["10", "10 cards"], ["20", "20 cards"], ["all", "All cards"]].map(([v, l]) => `<button type="button" data-v="${v}" class="${Practice.size === v ? "on" : ""}">${l}</button>`).join("")}</span>`)}
+        ${step(5, "Before the flashcards", `<span class="seg" id="p-study"><button type="button" data-v="0" class="${Practice.study ? "" : "on"}">Go straight to flashcards</button><button type="button" data-v="1" class="${Practice.study ? "on" : ""}">Study answers first</button></span>
+          <ul class="opt-help" id="p-study-help">
+            <li data-v="0" class="${Practice.study ? "" : "on"}"><b>Go straight to flashcards:</b> one question at a time with the timer running. You answer out loud from memory first, then reveal your answer and rate yourself. Best once you know your answers, to test recall.</li>
+            <li data-v="1" class="${Practice.study ? "on" : ""}"><b>Study answers first:</b> you first see all of this session's questions with your key points and full answers side by side, to read through at your own pace (no timer, no rating). Then press <i>Start flashcards</i> to be tested on the same cards. Best when the answers are new to you.</li>
+          </ul>`)}
+        <div class="setup-foot"><div id="p-avail" class="muted"></div><span class="spacer"></span>
+          <button class="btn primary play" id="p-play">${ICON.play}Play</button></div>
+      </section>
+      <div id="p-study-view" hidden></div>
+      <div id="p-session" hidden>
+        <div class="session-bar"><span id="p-count" class="muted"></span><span class="session-track"><span id="p-bar"></span></span><button class="btn sm" id="p-end">End session</button></div>
+        <div id="p-card"></div>
+        <p class="faint" style="font-size:12px;margin-top:10px">Keys: <kbd>Space</kbd> show answer · <kbd>K</kbd> key points · <kbd>1</kbd> needs work · <kbd>2</kbd> nailed it · <kbd>N</kbd> skip · <kbd>Esc</kbd> end</p>
+      </div>
+    </div>
+    <aside class="card"><div class="row" style="margin-bottom:12px"><h2>Progress</h2><span class="spacer"></span><button class="btn sm ghost" id="p-reset">Reset</button></div><div class="prog" id="p-prog"></div></aside></div>`;
+
+  // ---------------- setup
+  $("#p-deck").onchange = (e) => { Practice.deck = e.target.value; localStorage.setItem("practice-deck", Practice.deck); route(true); };
+  const seg = $("[data-seg=plang]", view);
+  if (seg) seg.onclick = (e) => { const b = e.target.closest("[data-v]"); if (!b) return; Practice.lang = b.dataset.v; localStorage.setItem("practice-lang", Practice.lang); route(true); };
+  if ($("#p-appr")) $("#p-appr").onchange = (e) => { Practice.approvedOnly = e.target.checked; route(true); };
+  $("#p-chips").onclick = (e) => { const c = e.target.closest("[data-k]"); if (!c) return; const on = Practice.cats.on; on.has(c.dataset.k) ? on.delete(c.dataset.k) : on.add(c.dataset.k); c.classList.toggle("on", on.has(c.dataset.k)); avail(); };
+  $$("[data-all]", view).forEach((b) => (b.onclick = () => { Practice.cats.on = new Set(b.dataset.all === "1" ? groups.map(([k]) => k) : []); $$("#p-chips .chip").forEach((c) => c.classList.toggle("on", Practice.cats.on.has(c.dataset.k))); avail(); }));
+  $("#p-size").onclick = (e) => { const b = e.target.closest("[data-v]"); if (!b) return; Practice.size = b.dataset.v; localStorage.setItem("practice-size", Practice.size); $$("#p-size button").forEach((x) => x.classList.toggle("on", x === b)); avail(); };
+  const prefix = Practice.deck === "bank" ? `bank:` : `job:${Practice.deck}:`;
+  $("#p-reset").onclick = async () => { if (!confirm(`Clear your Nailed it / Needs work history for ${Practice.deck === "bank" ? "the common questions (both languages)" : "this job's deck"}?`)) return; await api("/api/practice/reset", { body: { prefix } }); Practice.progress = await api("/api/practice/progress"); renderProgress(); avail(); toast("Progress cleared."); };
+  $("#p-study").onclick = (e) => { const b = e.target.closest("[data-v]"); if (!b) return; Practice.study = b.dataset.v === "1"; localStorage.setItem("practice-study", b.dataset.v); $$("#p-study button").forEach((x) => x.classList.toggle("on", x === b)); $$("#p-study-help li").forEach((x) => x.classList.toggle("on", x.dataset.v === b.dataset.v)); };
+  $("#p-play").onclick = () => (Practice.study ? study() : play());
+  $("#p-end").onclick = () => finish();
+
+  const pool = () => cards.filter((c) => Practice.cats.on.has(c.group));
+  const sessionSize = () => Practice.size === "all" ? pool().length : Math.min(+Practice.size, pool().length);
+  function avail() {
+    const p = pool(), fresh = p.filter((c) => !Practice.progress[c.id]).length, weak = p.filter((c) => Practice.progress[c.id]?.last === "needs_work").length;
+    $("#p-avail").innerHTML = p.length ? `<b>${sessionSize()}</b> of ${p.length} cards this session · ${fresh} new · ${weak} need work`
+      : (cards.length ? "Select at least one category." : Practice.deck === "bank" ? (bank.questions.length ? "No answers match: switch off “Approved answers only”." : `Your answer bank is empty: <a href="#/answer-bank">draft it first</a>.`) : "This cheatsheet has no questions with answers.");
+    $("#p-play").disabled = !p.length;
+  }
+  function weight(c) {
+    const p = Practice.progress[c.id];
+    if (!p) return 3;                                   // never practised
+    if (p.last === "needs_work") return 4 + Math.min(p.needs_work, 4);
+    return Math.max(0.4, 2 / (1 + p.nailed));            // nailed: fades as you keep nailing it
+  }
+  function draw(list, n) {                              // weighted sample without repeats
+    const left = [...list], out = [];
+    while (out.length < n && left.length) {
+      let r = Math.random() * left.reduce((s, c) => s + weight(c), 0), i = 0;
+      for (; i < left.length - 1; i++) { r -= weight(left[i]); if (r <= 0) break; }
+      out.push(left.splice(i, 1)[0]);
+    }
+    return out;
+  }
+  function renderProgress() {
+    const rows = groups.map(([k, l]) => {
+      const g = cards.filter((c) => c.group === k), n = g.filter((c) => Practice.progress[c.id]?.last === "nailed").length, w = g.filter((c) => Practice.progress[c.id]?.last === "needs_work").length;
+      return `<div><div class="row" style="justify-content:space-between"><span>${esc(l)}</span><span class="faint">${n}/${g.length}</span></div>
+        <div class="track" title="${n} nailed · ${w} need work · ${g.length - n - w} not practised"><span class="n" style="width:${(n / g.length) * 100}%"></span><span class="w" style="width:${(w / g.length) * 100}%"></span></div></div>`;
+    });
+    const all = cards.length, nailed = cards.filter((c) => Practice.progress[c.id]?.last === "nailed").length;
+    $("#p-prog").innerHTML = all ? `<div class="faint">${nailed} of ${all} cards nailed on the last try</div>${rows.join("")}<div class="faint" style="font-size:11.5px"><span class="dot ok"></span> nailed &nbsp; <span class="dot warn"></span> needs work</div>` : `<span class="faint">No cards yet.</span>`;
+  }
+
+  // ---------------- session
+  let session = null, card = null, t0 = 0, stopped = null, stage = 0;
+  const fmtS = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  function study(queue) {
+    const q = queue || draw(pool(), sessionSize());
+    if (!q.length) return;
+    const host = $("#p-study-view");
+    $("#p-setup").hidden = true; $("#p-session").hidden = true; host.hidden = false;
+    host.innerHTML = `<div class="session-bar"><span class="muted">Study: ${q.length} card${q.length > 1 ? "s" : ""} · read each answer, then start the flashcards</span><span class="spacer"></span>
+        <button class="btn sm" data-s="back">Change settings</button><button class="btn primary" data-s="go">${ICON.play}Start flashcards</button></div>
+      <div class="study-list">${q.map((c, i) => `<div class="study-row"><div class="study-q"><div class="cat">${i + 1} · ${esc(c.groupLabel)}</div><div class="sq">${esc(c.question)}</div>
+          ${c.points.length ? `<ul class="study-kp">${c.points.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div><div class="study-a" data-i="${i}"></div></div>`).join("")}</div>
+      <div class="row end" style="margin-top:14px"><button class="btn primary" data-s="go">${ICON.play}Start flashcards</button></div>`;
+    $$(".study-a", host).forEach((el) => { const c = q[+el.dataset.i]; renderMd(el, c.answer || c.fallback); el.innerHTML = el.innerHTML.replace(/\{(company|role)\}/g, '<span class="ph">{$1}</span>'); });
+    $$("[data-s]", host).forEach((b) => (b.onclick = () => {
+      host.hidden = true;
+      if (b.dataset.s === "go") play([...q].sort(() => Math.random() - 0.5));
+      else { $("#p-setup").hidden = false; avail(); }
+    }));
+    $("#view").scrollTop = 0;
+  }
+  function play(queue) {
+    const q = queue || draw(pool(), sessionSize());
+    if (!q.length) return;
+    session = { queue: q, i: -1, results: [] };
+    $("#p-setup").hidden = true; $("#p-study-view").hidden = true; $("#p-session").hidden = false;
+    next();
+  }
+  function tick() {
+    const el = $("#p-timer"); if (!el) return;
+    const s = ((stopped ?? Date.now()) - t0) / 1000;
+    el.className = `timer ${s >= 120 ? "over" : s > 90 ? "long" : s >= 60 ? "good" : ""}`;
+    $(".t", el).textContent = fmtS(s);
+    $(".bar span", el).style.width = `${Math.min(100, (s / 180) * 100)}%`;
+    $(".hint", el).textContent = stopped == null ? (s < 30 ? "speak your answer…" : s < 60 ? "keep going: aim for 60–90 s" : s <= 90 ? "good length" : "wrap it up") :
+      (s < 30 ? "short: add an example or a number" : s < 60 ? "a bit short for most questions" : s <= 90 ? "good length" : "long: tighten it to under 90 s");
+  }
+  function next() {
+    session.i++;
+    if (session.i >= session.queue.length) return finish();
+    card = session.queue[session.i]; stage = 0; stopped = null; t0 = Date.now();
+    const total = session.queue.length;
+    $("#p-count").textContent = `Card ${session.i + 1} of ${total}`;
+    $("#p-bar").style.width = `${(session.i / total) * 100}%`;
+    const p = Practice.progress[card.id];
+    $("#p-card").innerHTML = `<div class="flash">
+      <div class="row"><span class="cat">${esc(card.groupLabel)}${card.tag ? ` · ${esc(card.tag)}` : ""}</span><span class="spacer"></span><span class="faint" style="font-size:12px">${p ? `${p.nailed}× nailed · ${p.needs_work}× needs work` : "new card"}</span></div>
+      <div class="question">${esc(card.question)}</div>
+      <div class="timer" id="p-timer"><span class="t">0:00</span><span class="bar"><span></span></span><span class="hint faint"></span></div>
+      <div id="p-kp"></div><div id="p-ans"></div>
+      <div class="actions" id="p-act"></div></div>`;
+    actions(); clearInterval(Practice.timer); Practice.timer = setInterval(tick, 250); tick();
+  }
+  function actions() {
+    const a = $("#p-act");
+    if (stage < 2) a.innerHTML = `${card.points.length && stage === 0 ? `<button class="btn" data-a="kp">Show key points<kbd>K</kbd></button>` : ""}<button class="btn primary" data-a="reveal">Show my answer<kbd>Space</kbd></button><span class="spacer"></span><button class="btn ghost" data-a="skip">Skip<kbd>N</kbd></button>`;
+    else a.innerHTML = `<button class="btn warnb" data-a="needs_work">Needs work<kbd>1</kbd></button><button class="btn good" data-a="nailed">Nailed it<kbd>2</kbd></button><span class="spacer"></span><button class="btn ghost" data-a="skip">Skip<kbd>N</kbd></button>`;
+    $$("[data-a]", a).forEach((b) => (b.onclick = () => doAct(b.dataset.a)));
+  }
+  function showPoints() {
+    if (!card.points.length) return;
+    $("#p-kp").innerHTML = `<div class="keypoints"><b>Key points</b><ul>${card.points.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
+    stage = Math.max(stage, 1);
+  }
+  async function doAct(a) {
+    if (!session || !card) return;
+    if (a === "kp" && stage === 0) { showPoints(); actions(); return; }
+    if (a === "reveal" && stage < 2) {
+      if (stopped == null) stopped = Date.now();
+      showPoints(); stage = 2; tick();
+      const host = $("#p-ans");
+      host.innerHTML = `<div class="reveal">${card.fallback ? `<div class="note warn" style="margin-bottom:10px">No ${LANGS[Practice.lang]} answer yet; showing the other language.</div>` : ""}<div class="ans"></div></div>`;
+      renderMd($(".ans", host), card.answer || card.fallback);
+      $$(".ans", host).forEach((el) => (el.innerHTML = el.innerHTML.replace(/\{(company|role)\}/g, '<span class="ph">{$1}</span>')));
+      actions(); return;
+    }
+    if (a === "skip") { session.results.push({ card, result: "skipped" }); next(); return; }
+    if ((a === "nailed" || a === "needs_work") && stage === 2) {
+      const seconds = (stopped - t0) / 1000;
+      session.results.push({ card, result: a, seconds });
+      try { Practice.progress[card.id] = await api("/api/practice/rate", { body: { id: card.id, result: a, seconds } }); }
+      catch (e) { toast(e.message, "bad"); }
+      renderProgress(); next();
+    }
+  }
+  function finish() {
+    clearInterval(Practice.timer);
+    if (!session) return;
+    const r = session.results, nailed = r.filter((x) => x.result === "nailed"), weak = r.filter((x) => x.result === "needs_work"), skipped = r.filter((x) => x.result === "skipped");
+    const timed = r.filter((x) => x.seconds), avg = timed.length ? timed.reduce((s, x) => s + x.seconds, 0) / timed.length : 0;
+    const weakCards = weak.map((x) => x.card);
+    $("#p-count").textContent = "Session finished"; $("#p-bar").style.width = "100%";
+    $("#p-card").innerHTML = `<div class="flash">
+      <div class="cat">Session summary</div>
+      <div class="question">${r.length ? `${nailed.length} nailed · ${weak.length} need work${skipped.length ? ` · ${skipped.length} skipped` : ""}` : "No cards answered"}</div>
+      ${timed.length ? `<p class="muted" style="margin:0 0 12px">Average speaking time <b>${fmtS(avg)}</b> ${avg < 60 ? "(a little short: aim for 60–90 s)" : avg <= 90 ? "(right in the 60–90 s range)" : "(a little long: aim for under 90 s)"}.</p>` : ""}
+      ${weakCards.length ? `<div class="section-title" style="margin-top:6px">Practise these again</div><ul style="margin:0 0 6px;padding-left:20px">${weakCards.map((c) => `<li>${esc(c.question)}</li>`).join("")}</ul>` : ""}
+      <div class="actions">
+        ${weakCards.length ? `<button class="btn primary" data-f="weak">${ICON.play}Retry the ${weakCards.length} that need work</button>` : ""}
+        <button class="btn${weakCards.length ? "" : " primary"}" data-f="again">${ICON.play}New session, same settings</button>
+        <span class="spacer"></span><button class="btn" data-f="setup">Change settings</button></div></div>`;
+    const done = session; session = null; card = null;
+    $$("[data-f]", $("#p-card")).forEach((b) => (b.onclick = () => {
+      if (b.dataset.f === "weak") play(weakCards.sort(() => Math.random() - 0.5));
+      else if (b.dataset.f === "again") play();
+      else { $("#p-session").hidden = true; $("#p-setup").hidden = false; avail(); }
+    }));
+    return done;
+  }
+  const onKey = (e) => {
+    if (currentRoute() !== "practice" || e.target.closest?.("input,textarea,select") || e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (!session) {                                     // setup screen: Enter starts
+      if (k === "enter" && !$("#p-setup").hidden && !$("#p-play").disabled && !e.target.closest?.("button")) { e.preventDefault(); Practice.study ? study() : play(); }
+      return;
+    }
+    if (k === "escape") { e.preventDefault(); finish(); return; }
+    const map = { " ": "reveal", k: "kp", 1: "needs_work", 2: "nailed", n: "skip" };
+    if (map[k]) { e.preventDefault(); doAct(map[k]); }
+  };
+  document.addEventListener("keydown", onKey);
+  cleanup.push(() => { document.removeEventListener("keydown", onKey); clearInterval(Practice.timer); });
+  renderProgress(); avail();
+}
+
 /* ================================================================ page 6: documentation & setup */
 const SKILL_IO = {
   "review-jobs": {
@@ -859,8 +1227,13 @@ const SKILL_IO = {
   },
   "interview-prep": {
     triggers: ["/interview-prep", "/interview-prep <folder or company>", "Interview Prep page: Create"],
-    reads: ["job_posting.txt", "analysis.json", "*_FitReport.md", "*_ApplicationKit.html", "master profile"],
+    reads: ["job_posting.txt", "analysis.json", "*_FitReport.md", "*_ApplicationKit.html", "master profile", "answer bank (profile/interview_answers.yaml)"],
     writes: ["applications/<folder>/<prefix>_InterviewPrep.md", "git commit (when set up)"],
+  },
+  "answer-bank": {
+    triggers: ["/answer-bank", "/answer-bank <extra questions or a category>", "Answer bank page: Draft missing answers"],
+    reads: ["master profile", "all *_InterviewPrep.md", "all analysis.json (recurring gaps)", "the answer bank itself"],
+    writes: ["profile/interview_answers.yaml (via jobfit answers --merge: adds questions, fills empty slots only)", "git commit (when set up)"],
   },
   "learn-gaps": {
     triggers: ["/learn-gaps", "/learn-gaps <folder or company>", "Learning Guides page: Create"],
@@ -900,7 +1273,7 @@ async function pageDocs(view) {
           ${flowStep(4, "", "Score", "py", `<code>jobfit build</code> validates the JSON and computes the weighted score (experience 40 · skills 25 · tools 15 · industry 10 · soft skills 10). Below <b>${d.threshold}%</b>: report only.`, [])}
           ${flowStep(5, "ai", "Tailor (Step 5, score ≥ " + d.threshold + "%)", "ai", "Following <code>prompts/tailoring.md</code>, Claude picks and rewords profile content by ID. <code>build</code> then checks it: numbers must exist in the profile, no posting-only tools, no copied 8+ word phrases. Flagged drafts are revised.", ["inbox/<id>/tailoring.json"])}
           ${flowStep(6, "out", "Render & file", "py", "<code>build</code> writes the review folder, labels the Gmail message Processed, emails you the results, adds a tracker row, and the skill commits to Git when a remote exists.", [`${d.paths.applications}/<date>_<Role>_<Company>/`, "…_FitReport.md", "….pdf", "…_ApplicationKit.html", "analysis.json", "job_posting.txt"])}
-          ${flowStep(7, "ai", "Interview prep (on request)", "ai", "<code>/interview-prep</code> reads one review folder and writes a cheatsheet: pitch, STAR story bank, likely questions with answers, honest gap answers, questions to ask.", ["…_InterviewPrep.md"])}
+          ${flowStep(7, "ai", "Interview prep (on request)", "ai", "<code>/interview-prep</code> reads one review folder plus your answer bank (<code>/answer-bank</code> drafts it; you approve answers on the Answer bank page) and writes a cheatsheet: pitch, STAR story bank, likely questions with answers tailored from your approved ones, honest gap answers, questions to ask. Practise any of it as flashcards on the Practice page.", ["profile/interview_answers.yaml", "…_InterviewPrep.md"])}
           ${flowStep(8, "ai", "Learning guide (on request)", "ai", "<code>/learn-gaps</code> turns the review's missing and partial requirements into short lessons with examples, self-checks and practice tasks.", ["…_LearningGuide.md"])}
         </div>
         ${example ? `<h3>A real review folder</h3><p class="muted" style="margin-top:-4px">From your <code>${esc(d.paths.applications)}/</code> folder:</p>
@@ -1002,11 +1375,12 @@ function flowStep(n, cls, title, who, text, files) {
 
 /* ================================================================ boot */
 (async function boot() {
-  Object.assign(ROUTES, { dashboard: pageDashboard, applications: pageApplications, "interview-prep": pageInterviewPrep, "learning-guides": pageGuides, master: pageMaster, docs: pageDocs });
+  Object.assign(ROUTES, { dashboard: pageDashboard, applications: pageApplications, "interview-prep": pageInterviewPrep, "learning-guides": pageGuides, master: pageMaster, docs: pageDocs, "answer-bank": pageAnswerBank, practice: pagePractice });
   marked.use({ gfm: true, breaks: false });
   try {
     const ov = await loadOverview(true);
     if (ov.job) { Run.attach(ov.job); }
+    loadBank().catch(() => {});
   } catch (e) { $("#view").innerHTML = `<div class="error-box">Can't reach the local server: ${esc(e.message)}. Is <code>python -m ui</code> still running?</div>`; return; }
   route();
 })();

@@ -58,6 +58,8 @@ Each posting gets its own folder under `applications/`, named `<date>_<Role>_<Co
 | `…_InterviewPrep.md` | When you run `/interview-prep` | Interview cheatsheet: pitch, STAR success stories, likely questions with answers, questions to ask the interviewer |
 | `…_LearningGuide.md` | When you run `/learn-gaps` | Short plain-language lessons on each gap from the review: core idea, worked example, key terms, self-check, practice task |
 
+One more file is shared by all jobs rather than kept per posting: **`profile/interview_answers.yaml`**, your *answer bank*. `/answer-bank` drafts it: your default answers, in English and Spanish, to about 40 questions almost every interview asks. You approve the answers you like, `/interview-prep` starts every cheatsheet from them, and the control panel turns them into practice flashcards.
+
 ### Walkthrough: one posting from start to finish
 
 1. **You label an email.** A recruiter email lands in Gmail and you (or a Gmail filter) put it under the `Job Opportunities` label.
@@ -99,6 +101,8 @@ Each posting gets its own folder under `applications/`, named `<date>_<Role>_<Co
 | `reportlab` | Generating the resume PDF |
 | `gspread`, `google-auth` | Writing to the Google Sheets tracker |
 | Python standard library `imaplib` / `smtplib` | Reading and labelling Gmail and sending the results email |
+| Python standard library `http.server` | The optional local control panel (`ui/`), with no extra packages |
+| marked, DOMPurify, CodeMirror 5, mammoth (kept in `ui/static/vendor/`) | The control panel's Markdown rendering, sanitising, profile editor and Word previews, available offline |
 
 ### Repository layout
 
@@ -106,16 +110,19 @@ Each posting gets its own folder under `applications/`, named `<date>_<Role>_<Co
 .claude/skills/review-jobs/SKILL.md   the /review-jobs procedure Claude follows
 .claude/skills/interview-prep/SKILL.md  the /interview-prep procedure (interview cheatsheet for one application)
 .claude/skills/learn-gaps/SKILL.md      the /learn-gaps procedure (learning guide for one application's gaps)
+.claude/skills/answer-bank/SKILL.md     the /answer-bank procedure (drafts the interview answer bank)
 prompts/analysis.md                   analyst instructions for Steps 1-4
 prompts/tailoring.md                  resume-strategist instructions for Step 5
 CLAUDE.md                             standing instructions Claude Code loads automatically
 profile/master_profile.yaml           your career facts: the single source of truth
 profile/master_profile.template.yaml  blank, commented template (the public repository ships it as master_profile.yaml)
 profile/example_profile.yaml          a complete fictional profile, for reference and test drives
+profile/interview_answers.yaml        your default interview answers (created by /answer-bank; private)
 config.yaml                           thresholds, labels, page size, feature switches
 .env                                  credentials (git-ignored; template in .env.example)
 secrets/                              Google service-account key (git-ignored)
 jobfit/                               the Python package (CLI + all mechanics)
+ui/                                   the optional local control panel (python -m ui); see ui/README.md
 inbox/                                work in progress, one folder per posting (git-ignored)
 applications/                         finished reviews (committed)
 samples/sample_posting.txt            a fictional posting for testing
@@ -176,6 +183,25 @@ The skill also states the non-negotiable rules: the profile is the only source o
 | [`prompts/tailoring.md`](../prompts/tailoring.md) | Senior resume strategist | What may change (reword, reorder, merge, drop, pick skills, order sections) and what may not (add metrics, add tools, copy phrasing). Also length guidance and the rules for portal answers and the change log. |
 
 Score calibration used in the analysis prompt: 90–100 exceeds the requirement, 75–89 clearly meets it, 60–74 mostly meets it, 40–59 meaningful gaps, below 40 largely absent. Missing a hard requirement pulls the relevant dimension down sharply.
+
+### The interview skills and the answer bank
+
+Three more skills work on reviews that already exist. Each one reads the master profile and writes one Markdown or YAML file; none of them changes a review.
+
+| Skill | Reads | Writes |
+|---|---|---|
+| [`/interview-prep`](../.claude/skills/interview-prep/SKILL.md) | One application folder (posting, `analysis.json`, fit report, application kit), the master profile and the answer bank | `…_InterviewPrep.md` in that folder: pitch, STAR story bank, likely questions with answers, honest gap answers, questions to ask |
+| [`/learn-gaps`](../.claude/skills/learn-gaps/SKILL.md) | One application folder and the master profile | `…_LearningGuide.md` in that folder: a short lesson per learnable gap |
+| [`/answer-bank`](../.claude/skills/answer-bank/SKILL.md) | The master profile, every `…_InterviewPrep.md`, every `analysis.json` (to find the gaps that recur most) and the answer bank itself | New questions and translations in `profile/interview_answers.yaml` |
+
+**The answer bank** is a YAML file with one entry per question: an `id`, a `category` (`basic`, `career`, `behavioral`, `ai`, `gaps`, `logistics`), a `status` (`draft` or `approved`), and the `question`, `key_points` (3–4 short cues) and `answer` in English (`en`) and Spanish (`es`), plus private `notes`. Answers may contain `[add: …]` blanks for details only you know, and `{company}` / `{role}` placeholders that `/interview-prep` fills per job.
+
+Two rules keep it safe:
+
+- **It never overwrites you.** `/answer-bank` doesn't edit the file. It writes its drafts to a temporary JSON file and runs `jobfit answers --merge`, which only adds new questions and fills empty slots. An answer you wrote or approved is never changed.
+- **It is trusted for interviews only.** Facts you add to the bank (why a role ended, what went wrong in a project) may be used in interview cheatsheets and practice. Resumes and application kits are still built from the master profile alone, and the integrity checks don't look at the bank.
+
+`/interview-prep` uses an approved answer as the base for the same question: it keeps the facts and wording and only tailors it to the job. It may improve a draft more freely.
 
 ### Script reference (`jobfit/`)
 
@@ -366,6 +392,11 @@ All commands run as `python -m jobfit <command>` from the repository root.
 - **Purpose:** builds one untailored resume from the master profile (`jobfit resume`), for a website or any request for "your resume".
 - **How it works:** it writes a draft that includes every role, education entry, certification, project and skill group, then passes it through the same `build_resume` and `render_resume_pdf` as tailored resumes, so nothing can be added that isn't in the profile. The optional `profile/general_resume.yaml` only *selects*: page size, section order, which bullets to keep per role or project (1-based positions; unknown ids or positions are rejected), skill group labels or groups to skip, and an alternative summary. The phone number is left off unless `include_phone: true`. It reports the page count and warns when it exceeds `max_pages`.
 
+#### `answers.py`: interview answer bank
+
+- **Purpose:** loads, checks and writes `profile/interview_answers.yaml` (the path is `interview_answers_path` in `config.yaml`).
+- **How it works:** `problems()` lists every structural error in plain words (bad ids, unknown categories or languages, a question with no text). `merge()` adds drafted questions as `draft` and fills only empty languages of `question`, `answer` and `key_points`, leaving status, notes and existing text alone. `dump()` writes readable YAML with a header comment and block-style multi-line answers. `summary()` counts approved answers, drafts, `[add: …]` blanks and missing translations.
+
 ### Command reference
 
 | Command | What it does |
@@ -374,12 +405,33 @@ All commands run as `python -m jobfit <command>` from the repository root.
 | `jobfit fetch` | Queues new emails from the Gmail label (up to `max_per_run`); duplicates are skipped and labelled |
 | `jobfit add <file-or-url> [--force]` | Queues one posting from a text file or a public URL; skips duplicates unless `--force` |
 | `jobfit list` | Lists queued items and whether each has an analysis and a tailoring |
+| `jobfit answers` | Checks the interview answer bank and prints a summary |
+| `jobfit answers --merge drafts.json` | Adds drafted questions to the bank, filling empty slots only (used by `/answer-bank`) |
 | `jobfit schema analysis` | Prints the JSON schema for Steps 1–4 |
 | `jobfit schema tailoring` | Prints the JSON schema for Step 5, built from your profile |
 | `jobfit build inbox/<id> [--accept-issues]` | Validates, scores, checks and renders; prints the next status |
 | `jobfit tracker setup` | Creates and formats the tracker sheet |
 | `jobfit tracker sync` | Adds every saved review and queued item to the tracker |
 | `jobfit resume [--out file.pdf] [--page-size letter\|A4]` | Builds the general (untailored) resume; options in `profile/general_resume.yaml` |
+| `python -m ui [--port 8765] [--no-browser] [--shortcut]` | Starts the local control panel, or (`--shortcut`) creates a desktop shortcut for it |
+
+### The local control panel (`ui/`)
+
+An optional browser front end for everything above. It is a small Python web server (standard library only) that listens on `127.0.0.1` and serves a single-page app from `ui/static/`. [`ui/README.md`](../ui/README.md) is the user guide; this is how it works.
+
+| File | Role |
+|---|---|
+| `ui/__main__.py` | Starts the server and opens the browser; reuses a running instance; `--shortcut` creates the launcher. Without a console (the Windows shortcut uses `pythonw`) it logs to `ui/.ui.log`. |
+| `ui/server.py` | HTTP routes. Refuses any request whose `Host` isn't this machine, and any state-changing request without the `X-JobFit-UI` header, so other websites can't drive it. |
+| `ui/data.py` | Read-only views: application folders (metadata from `analysis.json`), inbox, keyword search inside files, documentation sources and the setup checks. Only files under `applications/`, `docs/`, `prompts/`, `samples/` and the skills can be downloaded; never `.env`, `secrets/` or the profile. |
+| `ui/master.py` | Loads and saves the master profile: the edit must pass the same checks as `jobfit validate`, a save is refused if the file changed on disk since it was opened, the old version goes to `ui/.backups/`, and line endings and encoding are kept. |
+| `ui/answers.py` | The same for the answer bank, plus the practice decks (from the bank, or parsed from a job's `…_InterviewPrep.md`) and the self-ratings in `ui/.practice.json`. |
+| `ui/runner.py` | Runs a skill: `claude -p "/<skill> …" --output-format stream-json` in the repository root, streamed to the browser. Pasted job descriptions are saved to `ui/.intake/` first. Only the tools the skills need are pre-approved (file tools, the `.venv` Python and the Git commands of the save step) because nobody can answer a permission prompt; anything else is refused and reported. One run at a time. |
+| `ui/shortcut.py` | Creates the Desktop / Start-menu shortcut (Windows) or a `.command` / `.desktop` launcher. |
+
+The pages: **Dashboard** (paste postings, scan Gmail, live run log, counts, inbox, latest reviews), **Applications** (filters, keyword search and an in-app preview of every file type in a folder), **Interview Prep** with **Answer bank** (side-by-side English/Spanish editor with approve, filters and safe saves) and **Practice** (choose a deck, language, categories and length, optionally study the answers side by side, then timed flashcards with key points and self-rating; cards rated *Needs work* come back more often), **Learning Guides**, **Master File** (validated YAML editor) and **Docs & Setup** (built live from these documents, the skills, `config.yaml` and `.env.example`).
+
+`ui/.backups/`, `ui/.intake/`, `ui/.practice.json`, `ui/.ui.log` and the generated `ui/static/app.ico` are git-ignored.
 
 ### Configuration
 
@@ -389,6 +441,7 @@ All commands run as `python -m jobfit <command>` from the repository root.
 |---|---|---|
 | `fit_threshold` | `65` | Minimum weighted score that triggers tailoring |
 | `profile_path` | `profile/master_profile.yaml` | Where the master profile lives |
+| `interview_answers_path` | `profile/interview_answers.yaml` | Where the interview answer bank lives |
 | `output_dir` | `applications` | Where finished reviews are saved |
 | `resume.page_size` | `letter` | `letter` or `A4` |
 | `resume.max_bullets_per_role` | `6` | Bullet cap per role |
@@ -408,6 +461,7 @@ All commands run as `python -m jobfit <command>` from the repository root.
 | `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` | Gmail fetch, labels and results email |
 | `GOOGLE_SERVICE_ACCOUNT_FILE` | Tracker: path to the service-account JSON key, kept in `secrets/` |
 | `GOOGLE_SHEET_ID` | Tracker: the ID from the sheet URL |
+| `CLAUDE_CLI` (optional) | Control panel: full path to the `claude` program, if it isn't found automatically |
 
 The weights (40/25/15/10/10) live in `WEIGHTS` in [`jobfit/config.py`](../jobfit/config.py).
 

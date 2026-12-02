@@ -1,6 +1,6 @@
 ---
 name: interview-prep
-description: Build a job interview cheatsheet for one job already reviewed in the applications folder - asks which folder to use, then reads its resume, application kit, fit report and job posting and writes likely interview questions with best-possible answers (basic, behavioral with STAR, role-specific, using AI at work, success stories, tricky gaps) plus questions to ask the interviewer. Use when the user asks to prepare for an interview, wants interview questions or answers, or asks for an interview cheatsheet.
+description: Build a job interview cheatsheet for one job already reviewed in the applications folder - asks which folder to use, then reads its resume, application kit, fit report, job posting and the interview answer bank and writes likely interview questions with best-possible answers (basic, behavioral with STAR, role-specific, using AI at work, success stories, tricky gaps) plus questions to ask the interviewer. Use when the user asks to prepare for an interview, wants interview questions or answers, or asks for an interview cheatsheet.
 argument-hint: "[optional: application folder name, or part of it such as the company name]"
 ---
 
@@ -38,12 +38,14 @@ Read all of these in full:
 | `*_FitReport.md` | The same review in readable form, including the tailored CV text (section 6). This is the resume the candidate sent; the `.pdf` has the same content, so you don't need to open it. |
 | `*_ApplicationKit.html` | The screening answers given in the portal (read the text, ignore the styling). The interview answers must agree with them. |
 | Master profile (the file named by `profile_path` in `config.yaml`) | The only source of truth about the candidate. Use it for details the tailored resume left out, and for salary and availability (`application_info`). |
+| Answer bank (the file named by `interview_answers_path` in `config.yaml`, normally `profile/interview_answers.yaml`), if it exists | The candidate's own default answers to common questions, in English (`en`) and Spanish (`es`). Facts the candidate wrote there (filled-in details, reasons, stories) count as true **for this cheatsheet**, alongside the master profile. Answers with `status: approved` are the candidate's chosen wording; `draft` answers are suggestions. Ignore `notes`. |
 
 If the folder has no resume or application kit (score below the threshold in `config.yaml`), tell the user the fit was low, still build the cheatsheet from the fit report and the master profile, and put a one-line note about it under the title.
 
 ## 3. Rules for every answer
 
-- **No fabrication.** Every employer, title, date, tool, certification, achievement and number must come from the master profile (or the resume, which is built from it). Never invent results, team sizes, percentages or company facts.
+- **No fabrication.** Every employer, title, date, tool, certification, achievement and number must come from the master profile (or the resume, which is built from it) or from text the candidate wrote in the answer bank. Never invent results, team sizes, percentages or company facts.
+- **Start from the answer bank.** When the bank has an answer to a question you are writing (same question, or clearly the same intent), use it in the posting's language as the base: keep an approved answer's facts, structure and wording, and only tailor it to this job (fill `{company}` and `{role}`, swap in the most relevant example, add the closing line that links it to the posting). A draft answer may be improved more freely. A `[add: …]` blank the bank still has stays a blank; one the bank has filled in is no longer a blank. If the bank's answer is only in the other language, translate it. Write a new answer only where the bank has none.
 - **Missing details become blanks, not guesses.** STAR stories often need a detail the profile doesn't hold (what went wrong, who disagreed, how long it took). Write a short placeholder in square brackets for the candidate to fill in from memory, e.g. `[add: the main problem you hit here]`. Use as few as possible; never invent the detail to avoid one.
 - **Opinions and approach are fine; past examples are not free.** "My approach is to check AI output against the source data" is a stance the candidate can adopt. "Last year I used AI to cut report time by half" needs a fact from the profile.
 - **Simple language.** Short sentences, everyday words, first person, written the way people talk. Explain any technical term in a few plain words. Each answer should take 30 to 90 seconds to say (about 60 to 180 words). STAR answers can run to about 200 words.
@@ -82,6 +84,7 @@ Re-read the whole cheatsheet once against the master profile:
 - Every number, employer, title, tool and certification exists in the profile. Remove or replace anything that doesn't.
 - No sentence is copied from the posting.
 - Answers match the application kit's screening answers (salary, notice period, work authorisation, years of experience).
+- Approved answer-bank answers were reused (tailored, not replaced), and no `{company}` or `{role}` placeholder is left.
 - STAR answers say "I" for the candidate's own actions.
 
 ## 6. Save to Git (only if set up)
@@ -95,4 +98,5 @@ Keep it short:
 - The path of the cheatsheet, and how to read it nicely in VS Code (open it, then press `Ctrl+Shift+V`, or `Cmd+Shift+V` on Mac).
 - How many questions are in each section.
 - Every `[add: …]` and `[research: …]` blank, so the candidate knows what to fill in before the interview.
-- The 2 or 3 gaps most likely to come up, with a suggestion to practise those answers out loud.
+- The 2 or 3 gaps most likely to come up, with a suggestion to practise those answers out loud (the local UI's Interview Prep → Practice page has a deck for this job).
+- If the answer bank is missing or has no answer for several common questions, suggest running `/answer-bank` once so future cheatsheets can reuse the answers.

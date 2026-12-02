@@ -41,7 +41,7 @@ RUN_NOTE = ("You are running unattended from the local UI: nobody can answer per
             "&&, ; or |), and call git and .venv/Scripts/python (or .venv/bin/python) directly, so the "
             "pre-approved commands match.")
 
-SKILLS = {"review-jobs", "interview-prep", "learn-gaps"}
+SKILLS = {"review-jobs", "interview-prep", "learn-gaps", "answer-bank"}
 
 
 class Job:
@@ -58,6 +58,8 @@ class Job:
         self.before = {a["folder"] for a in data.applications()}
         self.prep_before = {a["folder"] for a in data.applications() if a["prep"]}
         self.guide_before = {a["folder"] for a in data.applications() if a["guide"]}
+        bank = data.config().answers_path
+        self.bank_before = bank.stat().st_mtime if bank.exists() else 0
 
     def emit(self, t: str, **kw) -> None:
         with self.cond:
@@ -142,14 +144,15 @@ def start(kind: str, arg: str = "", confirm_replace: bool = False) -> Job:
             title = f"Review {len(inputs)} pasted posting{'s' if len(inputs) > 1 else ''}"
         elif kind in SKILLS:
             skill = kind
-            if kind != "review-jobs" and not arg:
+            if kind in ("interview-prep", "learn-gaps") and not arg:
                 raise ValueError("Choose an application folder first.")
             prompt = f"/{kind} {arg}".strip()
             if confirm_replace:
                 prompt += ("\n\n(Started from the local UI: the user already confirmed that an existing file for "
                            "this folder may be replaced.)")
             title = {"review-jobs": "Scan inbox (/review-jobs)", "interview-prep": f"Interview prep: {arg}",
-                     "learn-gaps": f"Learning guide: {arg}"}[kind]
+                     "learn-gaps": f"Learning guide: {arg}",
+                     "answer-bank": "Draft answer bank (/answer-bank)" + (f": {arg}" if arg else "")}[kind]
         else:
             raise ValueError(f"Unknown action: {kind}")
         job = Job(kind, title, prompt)
@@ -268,7 +271,9 @@ def _finish(job: Job, status: str, code) -> None:
     new = [a for a in apps if a["folder"] not in job.before]
     new_prep = [a["folder"] for a in apps if a["prep"] and a["folder"] not in job.prep_before]
     new_guides = [a["folder"] for a in apps if a["guide"] and a["folder"] not in job.guide_before]
-    job.emit("outputs", apps=[{k: a[k] for k in ("folder", "title", "company", "score", "band", "decision",
+    bank = data.config().answers_path
+    bank_changed = bank.exists() and bank.stat().st_mtime != job.bank_before
+    job.emit("outputs", bank=bank_changed, apps=[{k: a[k] for k in ("folder", "title", "company", "score", "band", "decision",
                                                   "has_resume", "date")} for a in new],
              prep=new_prep, guides=new_guides, inbox=data.inbox_items())
     job.status = status

@@ -11,6 +11,8 @@
   python -m jobfit build inbox/<id>      validate, score, check and render the review
   python -m jobfit tracker setup         create/format the Google Sheets job tracker
   python -m jobfit tracker sync          add every saved review and queued job to the tracker
+  python -m jobfit answers               check the interview answer bank (profile/interview_answers.yaml)
+  python -m jobfit answers --merge f.json   add drafted answers to the bank (never changes existing text)
   python -m jobfit resume                general (untailored) resume from the master profile;
                                          options in profile/general_resume.yaml (--out, --page-size)
 """
@@ -258,6 +260,8 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("target")
     a.add_argument("--force", action="store_true", help="queue it even if it looks like a duplicate")
     sub.add_parser("list")
+    an = sub.add_parser("answers", help="check the interview answer bank")
+    an.add_argument("--merge", type=Path, help="JSON list of drafted questions to add (fills empty slots only)")
     s = sub.add_parser("schema")
     s.add_argument("which", choices=["analysis", "tailoring"])
     b = sub.add_parser("build")
@@ -282,6 +286,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"OK: {profile.full_name} — {len(profile.experience)} role(s), {len(profile.education)} "
               f"education, {len(profile.certifications)} certification(s), {len(profile.all_skills)} skills.")
         return 0
+    if args.cmd == "answers":
+        return cmd_answers(config, args.merge)
     if args.cmd == "fetch":
         return cmd_fetch(config)
     if args.cmd == "add":
@@ -300,6 +306,39 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "resume":
         return cmd_resume(config, profile, args.out, args.page_size)
     return 1
+
+
+def cmd_answers(config: Config, merge_file: Path | None) -> int:
+    from datetime import date
+
+    from .answers import AnswersError, dump, load, merge, problems, summary
+    path = config.answers_path
+    if merge_file is None and not path.exists():
+        print(f"No answer bank yet ({path.name}). Create it with /answer-bank.")
+        return 0
+    try:
+        bank = load(path)
+        if merge_file is not None:
+            incoming = json.loads(merge_file.read_text(encoding="utf-8"))
+            incoming = incoming.get("questions", incoming) if isinstance(incoming, dict) else incoming
+            bad = problems({"questions": incoming})
+            if bad:
+                raise AnswersError("Drafted questions have problems (nothing was merged):\n  - " + "\n  - ".join(bad))
+            report = merge(bank, incoming, date.today().isoformat())
+            bad = problems(bank)
+            if bad:
+                raise AnswersError("Merge would make the bank invalid (nothing was written):\n  - " + "\n  - ".join(bad))
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(dump(bank), encoding="utf-8")
+            tmp.replace(path)
+            for line in report:
+                print(f"  {line}")
+            print(f"Merged {len(report)} change(s) into {path.name}." if report else "Nothing new to merge.")
+    except (AnswersError, ValueError) as e:
+        print(e, file=sys.stderr)
+        return 2
+    print(f"OK: {summary(bank)}")
+    return 0
 
 
 def cmd_resume(config: Config, profile: Profile, out: Path | None, page_size: str | None) -> int:

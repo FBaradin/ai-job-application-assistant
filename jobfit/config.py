@@ -34,6 +34,7 @@ def load_env(path: Path | None = None) -> None:
 class Config:
     fit_threshold: int = 65
     profile_path: Path = ROOT / "profile" / "master_profile.yaml"
+    answers_path: Path = ROOT / "profile" / "interview_answers.yaml"
     output_dir: Path = ROOT / "applications"
     page_size: str = "letter"
     max_bullets_per_role: int = 6
@@ -58,6 +59,7 @@ class Config:
         c.fit_threshold = int(data.get("fit_threshold", c.fit_threshold))
         c.profile_path = ROOT / data.get("profile_path", "profile/master_profile.yaml")
         c.output_dir = ROOT / data.get("output_dir", "applications")
+        c.answers_path = ROOT / data.get("interview_answers_path", "profile/interview_answers.yaml")
         c.page_size = resume.get("page_size", c.page_size)
         c.max_bullets_per_role = int(resume.get("max_bullets_per_role", c.max_bullets_per_role))
         c.source_label = gmail.get("source_label", c.source_label)

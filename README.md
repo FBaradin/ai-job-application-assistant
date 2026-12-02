@@ -48,6 +48,14 @@ You can also just say "review my new job emails".
 
 Claude reads that folder's resume, application kit, fit report and job posting, and saves `…_InterviewPrep.md` in the same folder. The cheatsheet has your "tell me about yourself" pitch, a bank of success stories, basic, behavioral (STAR method), role-specific and AI-at-work questions with suggested answers, honest answers for your gaps, and questions to ask the interviewer. Answers use only facts from your master profile; anything the profile doesn't say is left as an `[add: …]` blank for you to fill in.
 
+### Your answer bank and practice
+
+| You type | What happens |
+|---|---|
+| `/answer-bank` | Drafts your default answers to about 40 common interview questions (why should we hire you, strengths, weakness, STAR stories, AI at work, salary, your recurring gaps) in English and Spanish, from your master profile and existing cheatsheets |
+
+The answers are saved in `profile/interview_answers.yaml` (private). Edit and approve them in the local UI (Interview Prep → **Answer bank**), and rehearse them as flashcards under **Practice**: a random question, a speaking timer, your key points, then your full answer, and cards you mark "Needs work" come back more often. `/interview-prep` starts every cheatsheet from your approved answers and tailors them to the job. Running `/answer-bank` again only adds missing questions and translations; it never changes an answer you already have. Facts you add there are used for interviews only, never in resumes.
+
 ### Learning what you're missing
 
 | You type | What happens |
@@ -98,6 +106,7 @@ Without `.env`, everything still works for files, URLs and pasted text; only the
 - **[prompts/analysis.md](prompts/analysis.md)** and **[prompts/tailoring.md](prompts/tailoring.md):** the analyst's instructions that Claude follows.
 - **[.claude/skills/review-jobs/SKILL.md](.claude/skills/review-jobs/SKILL.md):** the `/review-jobs` procedure.
 - **[.claude/skills/interview-prep/SKILL.md](.claude/skills/interview-prep/SKILL.md):** the `/interview-prep` procedure (cheatsheet sections and answer rules).
+- **[.claude/skills/answer-bank/SKILL.md](.claude/skills/answer-bank/SKILL.md):** the `/answer-bank` procedure (the list of common questions and the rules for each answer).
 - **[.claude/skills/learn-gaps/SKILL.md](.claude/skills/learn-gaps/SKILL.md):** the `/learn-gaps` procedure (which gaps get taught and how each lesson is laid out).
 - **Score weights** (40/25/15/10/10) are in [jobfit/config.py](jobfit/config.py).
 
@@ -110,6 +119,7 @@ python -m jobfit validate                  # check the master profile
 python -m jobfit fetch                     # queue new Gmail postings into inbox/
 python -m jobfit add <file-or-url>         # queue one posting (--force to queue a duplicate anyway)
 python -m jobfit list                      # what's queued
+python -m jobfit answers                   # check the interview answer bank
 python -m jobfit schema analysis           # JSON schema for Steps 1-4
 python -m jobfit schema tailoring          # JSON schema for Step 5 (built from your profile)
 python -m jobfit build inbox/<id>          # validate, score, check, render

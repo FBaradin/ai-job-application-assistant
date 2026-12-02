@@ -277,6 +277,7 @@ The control panel is a page in your web browser where you can do everything with
 - paste job links or descriptions and review them, or scan your Gmail label, and watch the progress live
 - browse, filter and search every application, and read its fit report, resume, application kit and posting
 - create and read interview cheatsheets and learning guides
+- build an answer bank of your default interview answers and practise them as flashcards
 - edit your master profile, with mistakes pointed out as you type
 - see your setup status and the project documents
 
@@ -324,6 +325,20 @@ To open the panel with a double-click, without VS Code, run this once in the VS 
 
 Double-click it to open the panel. To stop the panel, click **Stop the UI** at the bottom of its sidebar.
 
+### 7.4 Prepare for interviews: answer bank and practice
+
+Most interviews ask the same 30 or 40 questions: tell me about yourself, why should we hire you, your weakness, a conflict, your salary expectations. The **answer bank** keeps your best answer to each of them, in English and Spanish, so you prepare them once and reuse them for every job.
+
+1. In the panel's sidebar, open **Interview Prep → Answer bank** and press **Draft my answer bank**. Claude writes a first draft from your master profile in a few minutes. You can also type `/answer-bank` in the Claude chat in VS Code.
+2. Fill in the blanks. Anything Claude couldn't know from your profile is marked like **[add: what went wrong]**. Set the status filter to **Has blanks to fill** to see them all.
+3. Click a question to edit it. Rewrite anything in your own words, then press **Save & approve**. From then on, `/interview-prep` keeps your approved wording and only adapts it to each job.
+4. Open **Practice**. Choose the deck (your common questions, or one job's interview cheatsheet), the language, the categories and how many cards, then press **Play**:
+   - A question appears with a timer. Answer **out loud**, aiming for 60 to 90 seconds.
+   - Press **Show my answer** (or the space bar) to compare, then mark it **Needs work** or **Nailed it**. Cards that need work come back more often.
+   - New to your answers? Choose **Study answers first** in step 5: you read the session's questions and answers side by side, then start the flashcards.
+
+Your answers are saved in `profile/interview_answers.yaml`, a private file like your master profile. Running **Draft missing answers** again only adds new questions and translations; it never changes an answer you already have.
+
 > **Good to know:** runs started from the panel can't stop to ask for your approval, so only what the workflow needs is allowed (reading and writing files in this folder, its Python, and saving to Git). If a run reports that something was refused, run the same command in the Claude chat in VS Code instead. More details are in [ui/README.md](../ui/README.md).
 
 ---
@@ -364,5 +379,6 @@ If you know Git, you can `git clone` the repository instead and update it with `
 ## Next steps
 
 - **Customise it:** the 65% threshold, label names and page size (Letter or A4) are in `config.yaml`.
+- **Prepare for interviews:** `/interview-prep` writes a cheatsheet for one job, `/learn-gaps` a short guide to its gaps, and `/answer-bank` your reusable answers to common questions (see [7.4](#74-prepare-for-interviews-answer-bank-and-practice)).
 - **Understand it:** [HOW_IT_WORKS.md](HOW_IT_WORKS.md) explains every part of the workflow.
 - **Keep your results private:** if you put your copy on GitHub, make the repository **private**. Your reviews and resumes contain your personal details.
