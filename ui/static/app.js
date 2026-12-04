@@ -15,6 +15,8 @@ const ICON = {
   down: '<svg viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M4 20h16"/></svg>',
   folder: '<svg viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3z"/></svg>',
   close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  expand: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+  shrink: '<svg viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>',
   save: '<svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>',
   refresh: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>',
@@ -584,11 +586,12 @@ function openAppDrawer(folder, tab) {
     }));
   const root = $("#drawer-root");
   root.innerHTML = `<div class="drawer-backdrop"></div>
-    <aside class="drawer" role="dialog" aria-label="${esc(a.title)}">
+    <aside class="drawer${localStorage.getItem("drawer-full") === "1" ? " full" : ""}" role="dialog" aria-label="${esc(a.title)}">
       <div class="drawer-head">
         <div class="top"><div style="flex:1;min-width:0"><h2>${esc(a.title)}</h2>
           <div class="meta"><span>${esc(a.company)}</span>${a.location ? `<span>· ${esc(a.location)}</span>` : ""}<span>· ${fmtDate(a.date)}</span>${scorePill(a)}${a.decision ? `<span class="muted">${esc(a.decision)}</span>` : ""}</div></div>
-          <button class="btn sm ghost" id="d-close" aria-label="Close">${ICON.close}</button></div>
+          <button class="btn sm ghost" id="d-full"></button>
+          <button class="btn sm ghost" id="d-close" aria-label="Close" title="Close (Esc)">${ICON.close}</button></div>
         <div class="tabs" role="tablist">${tabs.map((t) => `<button role="tab" data-key="${esc(t.key)}">${esc(t.label)}</button>`).join("")}</div>
       </div>
       <div class="drawer-tools" id="d-tools"></div>
@@ -598,6 +601,15 @@ function openAppDrawer(folder, tab) {
   document.addEventListener("keydown", onKey);
   $(".drawer-backdrop", root).onclick = () => closeDrawer();
   $("#d-close", root).onclick = () => closeDrawer();
+  const fullBtn = $("#d-full", root), drawerEl = $(".drawer", root);
+  const paintFull = () => {
+    const on = drawerEl.classList.contains("full");
+    const label = on ? "Exit full screen" : "Full screen";
+    fullBtn.innerHTML = on ? ICON.shrink : ICON.expand;
+    fullBtn.title = label; fullBtn.setAttribute("aria-label", label); fullBtn.setAttribute("aria-pressed", on);
+  };
+  fullBtn.onclick = () => { drawerEl.classList.toggle("full"); localStorage.setItem("drawer-full", drawerEl.classList.contains("full") ? "1" : "0"); paintFull(); };
+  paintFull();
   const show = (key) => {
     const t = tabs.find((x) => x.key === key) || tabs[0];
     if (!t) { $("#d-body").innerHTML = `<div class="empty"><strong>This folder is empty</strong></div>`; return; }
