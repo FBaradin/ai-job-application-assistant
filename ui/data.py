@@ -84,6 +84,8 @@ def _kind(path: Path, prefix: str = "") -> str:
         return "application-kit"
     if n == "analysis.json":
         return "analysis"
+    if n == "notes.md":
+        return "notes"
     if n == "job_posting.txt":
         return "job-posting"
     # the tailored resume is <prefix>.pdf, where <prefix> is the fit report's name without _FitReport.md

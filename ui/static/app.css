@@ -194,6 +194,12 @@ table.list .num { text-align: right; font-variant-numeric: tabular-nums; }
 .drawer-body > .pad { padding: 20px 24px 60px; }
 .drawer-body iframe { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
 .drawer-body img { max-width: 100%; display: block; margin: 0 auto; }
+/* notes tab: a plain, comfortable writing area that fills the panel */
+.drawer-body > .notes-pad { height: 100%; display: flex; flex-direction: column; gap: 10px; padding-bottom: 20px; box-sizing: border-box; }
+.notes-box { flex: 1; min-height: 240px; width: 100%; box-sizing: border-box; resize: none; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--panel); padding: 16px 18px; font-family: inherit; font-size: 14.5px; line-height: 1.65; }
+.notes-box:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+.drawer.full .notes-box { font-size: 15.5px; }
+.bad-text { color: var(--bad); }
 pre.plain { margin: 0; padding: 20px 24px; white-space: pre-wrap; word-wrap: break-word; font-size: 12.5px; line-height: 1.6; }
 .reader-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 28px; padding: 20px 24px 60px; }
 .reader-layout .toc { position: sticky; top: 16px; align-self: start; max-height: calc(100vh - 220px); overflow-y: auto; font-size: 12.5px; }

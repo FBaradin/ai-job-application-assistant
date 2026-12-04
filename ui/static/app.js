@@ -563,6 +563,7 @@ let drawerState = null;
 
 function closeDrawer(silent) {
   if (!drawerState) return;
+  notesFlush();
   document.removeEventListener("keydown", drawerState.onKey);
   $("#drawer-root").innerHTML = "";
   drawerState = null;
@@ -578,8 +579,10 @@ function openAppDrawer(folder, tab) {
   const a = (store.apps || []).find((x) => x.folder === folder);
   if (!a) { toast(`Folder not found: ${folder}`, "bad"); return; }
   if (drawerState?.folder === folder) { if (tab && tab !== drawerState.tab) drawerState.show(tab); return; }
-  const files = [...a.files].sort((x, y) => TAB_ORDER.indexOf(x.kind) - TAB_ORDER.indexOf(y.kind) || x.name.localeCompare(y.name));
+  notesFlush();
+  const files = a.files.filter((x) => x.kind !== "notes").sort((x, y) => TAB_ORDER.indexOf(x.kind) - TAB_ORDER.indexOf(y.kind) || x.name.localeCompare(y.name));
   const tabs = (a.reviewed && files.some((x) => x.kind === "analysis") ? [{ key: "overview", label: "Overview" }] : [])
+    .concat([{ key: "notes", label: a.files.some((x) => x.kind === "notes") ? "Notes ●" : "Notes", notes: true }])
     .concat(files.map((x) => {
       const unique = x.kind !== "attachment" && files.filter((y) => y.kind === x.kind).length === 1;
       return { key: unique ? x.kind : x.name, label: unique ? TAB_LABEL[x.kind] : x.name, file: x };
@@ -613,6 +616,7 @@ function openAppDrawer(folder, tab) {
   const show = (key) => {
     const t = tabs.find((x) => x.key === key) || tabs[0];
     if (!t) { $("#d-body").innerHTML = `<div class="empty"><strong>This folder is empty</strong></div>`; return; }
+    if (drawerState.tab === "notes" && t.key !== "notes") notesFlush();
     drawerState.tab = t.key;
     $$(".tabs button", root).forEach((b) => b.classList.toggle("active", b.dataset.key === t.key));
     const p = routeParams(); p.set("open", folder); p.set("tab", t.key);
@@ -626,6 +630,7 @@ function openAppDrawer(folder, tab) {
 
 async function renderPreview(a, t) {
   const body = $("#d-body"), tools = $("#d-tools");
+  if (t.notes) return renderNotes(a, body, tools);
   body.innerHTML = `<div class="loading" style="padding:30px 24px"><span class="spinner"></span>Loading…</div>`;
   const f = t.file;
   const folderPath = a.path;
@@ -708,6 +713,83 @@ async function renderOverview(body, a) {
     ${data.integrity_issues?.length ? `<div class="section-title">Integrity items accepted</div><ul style="margin:0">${data.integrity_issues.map((x) => `<li>${esc(typeof x === "string" ? x : JSON.stringify(x))}</li>`).join("")}</ul>` : ""}
     ${data.meta?.source ? `<div class="section-title">Source</div><p style="margin:0">${/^https?:/.test(data.meta.source) ? `<a href="${esc(data.meta.source)}" target="_blank" rel="noopener">${esc(data.meta.source)}</a>` : esc(data.meta.source)}</p>` : ""}
   </div>`;
+}
+
+/* ---------------------------------------------------------------- notes tab (notes.md in the folder) */
+const Notes = { folder: null, sha: "", text: "", saved: "", timer: null, saving: null, conflict: false };
+const notesStatus = (msg, cls = "faint") => { const el = $("#n-status"); if (el) { el.className = cls; el.textContent = msg; } };
+
+async function notesFlush(keepalive = false) {
+  clearTimeout(Notes.timer); Notes.timer = null;
+  if (!Notes.folder || Notes.conflict || Notes.text === Notes.saved) return;
+  if (Notes.saving && !keepalive) { await Notes.saving; if (Notes.text === Notes.saved) return; }
+  const folder = Notes.folder, text = Notes.text;
+  if (keepalive) {   // the page is closing: fire and forget
+    fetch("/api/notes", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", "X-JobFit-UI": "1" }, body: JSON.stringify({ folder, text, sha: Notes.sha }) });
+    return;
+  }
+  notesStatus("Saving…");
+  Notes.saving = (async () => {
+    try {
+      const { status, data } = await api("/api/notes", { body: { folder, text, sha: Notes.sha }, allowError: true });
+      if (Notes.folder !== folder) return;
+      if (data?.ok) {
+        Notes.sha = data.sha; Notes.saved = text;
+        if (Notes.text === text) notesStatus(`Saved ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`);
+        const a = (store.apps || []).find((x) => x.folder === folder);
+        if (a && data.exists && !a.files.some((x) => x.kind === "notes")) {
+          a.files.push({ name: "notes.md", path: `${a.path}/notes.md`, ext: ".md", kind: "notes", size: 0 });
+          const b = $('.tabs button[data-key="notes"]'); if (b) b.textContent = "Notes ●";
+        }
+      } else if (status === 409) {
+        Notes.conflict = true;
+        notesStatus("Not saved: changed elsewhere", "bad-text");
+        const box = $("#n-conflict"); if (box) { box.hidden = false; $(".msg", box).textContent = data.message; }
+      } else {
+        notesStatus("Not saved", "bad-text"); toast(data?.message || data?.error || "Could not save the notes.", "bad");
+      }
+    } catch (e) { notesStatus("Not saved", "bad-text"); toast(e.message, "bad"); }
+  })();
+  await Notes.saving; Notes.saving = null;
+}
+window.addEventListener("beforeunload", () => notesFlush(true));
+
+async function renderNotes(a, body, tools) {
+  await notesFlush();
+  tools.innerHTML = `<span class="faint">Your private notes for this application, saved automatically to <code>notes.md</code> in its folder.</span><span class="spacer"></span>
+    <span id="n-status" class="faint"></span>
+    <button class="btn sm" data-open="${esc(a.path)}">${ICON.folder}Folder</button>`;
+  $("[data-open]", tools).onclick = async (e) => { try { await api("/api/open", { body: { path: e.currentTarget.dataset.open } }); } catch (err) { toast(err.message, "bad"); } };
+  body.innerHTML = `<div class="loading" style="padding:30px 24px"><span class="spinner"></span>Loading…</div>`;
+  let info;
+  try { info = await api(`/api/notes?folder=${encodeURIComponent(a.folder)}`); }
+  catch (e) {
+    const msg = e.message === "Not found"
+      ? "The control panel needs a restart to use notes: click “Stop the UI” at the bottom left, then start it again."
+      : e.message;
+    body.innerHTML = `<div class="pad"><div class="error-box">${esc(msg)}</div></div>`; return;
+  }
+  if (drawerState?.folder !== a.folder || drawerState?.tab !== "notes") return;
+  Object.assign(Notes, { folder: a.folder, sha: info.sha, text: info.text, saved: info.text, conflict: false });
+  body.innerHTML = `<div class="pad notes-pad">
+      <div class="note warn" id="n-conflict" hidden><span class="msg"></span> <button class="btn sm" id="n-reload">Reload notes</button></div>
+      <textarea class="notes-box" id="n-text" spellcheck="true" placeholder="Write anything about this application: who you spoke to, dates, interview impressions, salary talk, follow-ups to do…"></textarea>
+    </div>`;
+  const ta = $("#n-text", body);
+  ta.value = info.text;
+  notesStatus(info.exists && info.modified ? `Last saved ${fmtDate(info.modified.slice(0, 10))} ${info.modified.slice(11, 16)}` : "");
+  ta.oninput = () => {
+    Notes.text = ta.value;
+    if (Notes.conflict) return;
+    notesStatus("Unsaved changes…");
+    clearTimeout(Notes.timer); Notes.timer = setTimeout(() => notesFlush(), 800);
+  };
+  ta.onkeydown = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); notesFlush(); } };
+  $("#n-reload", body).onclick = () => {
+    if (Notes.text !== Notes.saved && !confirm("Reload the notes from disk? Text you typed since the last save will be replaced (copy it first if you need it).")) return;
+    Notes.folder = null; renderNotes(a, body, tools);
+  };
+  if (!info.text) ta.focus();
 }
 
 async function runDocSkill(skill, a) {

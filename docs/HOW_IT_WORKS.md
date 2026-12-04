@@ -57,6 +57,7 @@ Each posting gets its own folder under `applications/`, named `<date>_<Role>_<Co
 | `job_posting.txt` | Always | The posting text exactly as it was reviewed |
 | `…_InterviewPrep.md` | When you run `/interview-prep` | Interview cheatsheet: pitch, STAR success stories, likely questions with answers, questions to ask the interviewer |
 | `…_LearningGuide.md` | When you run `/learn-gaps` | Short plain-language lessons on each gap from the review: core idea, worked example, key terms, self-check, practice task |
+| `notes.md` | When you write in the **Notes** tab of the control panel | Your own free-text notes on this application (contacts, dates, impressions, follow-ups); saved automatically, never read by the skills |
 
 One more file is shared by all jobs rather than kept per posting: **`profile/interview_answers.yaml`**, your *answer bank*. `/answer-bank` drafts it: your default answers, in English and Spanish, to about 40 questions almost every interview asks. You approve the answers you like, `/interview-prep` starts every cheatsheet from them, and the control panel turns them into practice flashcards.
 
@@ -425,6 +426,7 @@ An optional browser front end for everything above. It is a small Python web ser
 | `ui/server.py` | HTTP routes. Refuses any request whose `Host` isn't this machine, and any state-changing request without the `X-JobFit-UI` header, so other websites can't drive it. |
 | `ui/data.py` | Read-only views: application folders (metadata from `analysis.json`), inbox, keyword search inside files, documentation sources and the setup checks. Only files under `applications/`, `docs/`, `prompts/`, `samples/` and the skills can be downloaded; never `.env`, `secrets/` or the profile. |
 | `ui/master.py` | Loads and saves the master profile: the edit must pass the same checks as `jobfit validate`, a save is refused if the file changed on disk since it was opened, the old version goes to `ui/.backups/`, and line endings and encoding are kept. |
+| `ui/notes.py` | Loads and saves each application's `notes.md` for the Notes tab; only folders directly inside the applications folder are accepted, and a save is refused if the file changed on disk since it was opened. |
 | `ui/answers.py` | The same for the answer bank, plus the practice decks (from the bank, or parsed from a job's `…_InterviewPrep.md`) and the self-ratings in `ui/.practice.json`. |
 | `ui/runner.py` | Runs a skill: `claude -p "/<skill> …" --output-format stream-json` in the repository root, streamed to the browser. Pasted job descriptions are saved to `ui/.intake/` first. Only the tools the skills need are pre-approved (file tools, the `.venv` Python and the Git commands of the save step) because nobody can answer a permission prompt; anything else is refused and reported. One run at a time. |
 | `ui/shortcut.py` | Creates the Desktop / Start-menu shortcut (Windows) or a `.command` / `.desktop` launcher. |

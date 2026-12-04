@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from jobfit import ROOT
 
-from . import answers, data, master, runner
+from . import answers, data, master, notes, runner
 
 STATIC = ROOT / "ui" / "static"
 mimetypes.add_type("text/markdown; charset=utf-8", ".md")
@@ -99,6 +99,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._file(f, download=q.get("download") == "1")
             if p == "/api/master":
                 return self._json(master.load())
+            if p == "/api/notes":
+                return self._json(notes.load(q.get("folder", "")))
             if p == "/api/answers":
                 return self._json(answers.load())
             if p == "/api/practice/deck":
@@ -182,6 +184,9 @@ class Handler(BaseHTTPRequestHandler):
                 return None
             if p == "/api/answers":
                 res = answers.save(body.get("questions") or [], str(body.get("sha", "")))
+                return self._json(res, 200 if res.get("ok") else (409 if res.get("conflict") else 422))
+            if p == "/api/notes":
+                res = notes.save(str(body.get("folder", "")), str(body.get("text", "")), str(body.get("sha", "")))
                 return self._json(res, 200 if res.get("ok") else (409 if res.get("conflict") else 422))
             if p == "/api/practice/rate":
                 return self._json(answers.rate(str(body.get("id", "")), str(body.get("result", "")),
