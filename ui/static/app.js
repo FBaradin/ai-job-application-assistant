@@ -217,7 +217,8 @@ function updateRunChip() {
   if (!Run.job) { chip.hidden = true; return; }
   chip.hidden = false;
   const s = Run.job.status;
-  chip.innerHTML = `<span class="dot ${s === "running" ? "run" : s === "done" ? "ok" : "error"}"></span><span>${s === "running" ? "Running" : s === "done" ? "Finished" : s === "stopped" ? "Stopped" : "Failed"}: ${esc(Run.job.title)}</span>`;
+  chip.innerHTML = `<span class="dot ${s === "running" ? "run" : s === "done" ? "ok" : "error"}"></span><span class="run-chip-text">${s === "running" ? "Running" : s === "done" ? "Finished" : s === "stopped" ? "Stopped" : "Failed"}: ${esc(Run.job.title)}</span>`;
+  chip.title = chip.textContent;
   chip.onclick = () => (location.hash = "#/dashboard");
 }
 
